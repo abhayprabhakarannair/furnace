@@ -12,3 +12,8 @@ check "nothing overrides the update command" \
 for cmd in fastfetch git gh tmux rg; do
   check "$cmd installed" command -v "$cmd"
 done
+
+# Its real output (Disk (/var) instead of "/ 100%") only shows on a booted
+# machine, where /var is its own mount; here we can only check the file parses.
+check "fastfetch config is valid" \
+  bash -c '[ -z "$(fastfetch --pipe -l none 2>&1 >/dev/null)" ]'
