@@ -30,7 +30,9 @@ check "SSH key is a valid public key"  ssh-keygen -lf "$key"
 ssh-keygen -A >/dev/null 2>&1
 check "sshd config is valid"           sshd -t
 sshd_is() { sshd -T 2>/dev/null | grep -qix "$1"; }
-check "sshd: only abhay may log in"    sshd_is "allowusers abhay"
+check "sshd: abhay may log in"         sshd_is "allowusers abhay"
+check "sshd: root is never an allowed user" \
+  bash -c '! sshd -T 2>/dev/null | grep -qix "allowusers root"'
 check "sshd: root login refused"       sshd_is "permitrootlogin no"
 check "sshd: passwords refused"        sshd_is "passwordauthentication no"
 check "sshd: keys only"                sshd_is "authenticationmethods publickey"
