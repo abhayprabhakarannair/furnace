@@ -61,41 +61,47 @@ sudo sh -c 'echo "NAME:!*:::::::" >> /etc/shadow; echo "NAME:!::" >> /etc/gshado
 
 Service users (for containers etc.) don't log in, so they don't need this.
 
-## Installing mephisto from scratch
+## Reinstalling mephisto fresh (in place)
 
-This **wipes the machine**. Nothing on it is kept.
+Gives a clean `/etc` and an empty `/var` (homes, logs, Tailscale state), like a new install, without touching the Oracle console's disks. The old system stays on disk until you delete it. `bootc install reset` is still marked experimental; this is how mephisto was reinstalled on 2026-12-05.
 
-1. **Tailscale admin console:** remove the old `mephisto` (otherwise the new one joins as `mephisto-1`).
-2. **Oracle console:**
-   - Networking → the subnet's security list: add a *temporary* ingress rule, TCP 22, source = your current public IP `/32`.
-   - Instance → Boot volume → *Replace boot volume* with Oracle Linux 9 (aarch64), 200 GB. This is a throwaway OS that only runs the install.
-3. **Install,** from the laptop:
+1. **Oracle console:** add a *temporary* ingress rule to the subnet's security list: TCP 22, source = your public IP `/32`. (Tailscale gets logged out by the reset.)
+2. **Prepare the fresh system** (nothing changes until reboot):
    ```sh
-   ssh opc@<public-ip>          # the key you gave Oracle when creating the instance
-   sudo dnf -y install podman
-   sudo podman run --rm --privileged --pid=host \
-     -v /dev:/dev -v /var/lib/containers:/var/lib/containers -v /:/target \
-     --security-opt label=type:unconfined_t \
-     ghcr.io/abhayprabhakarannair/furnace/mephisto:latest \
-     bootc install to-existing-root --acknowledge-destructive --cleanup
+   sudo bootc install reset --experimental \
+     --target-imgref ghcr.io/abhayprabhakarannair/furnace/mephisto:latest
+   sudo ostree admin status      # the new one is (staged), named like state-2026-0
    ```
-4. **Set abhay's password before the first boot** (still on the throwaway OS). The image can't carry one: it's public.
+   Don't pass `--stateroot NAME`: bootc then fails with "No such stateroot". Let it pick the name.
+3. **Set abhay's password in the new system** before rebooting. Its `/etc/shadow` comes from the public image, so it has none. Replace `STATEROOT` with the staged name:
    ```sh
    sudo -i
-   SHADOW=$(ls /ostree/deploy/*/deploy/*.0/etc/shadow)       # the new OS's password file
-   HASH=$(openssl passwd -6)                                  # type the password twice
+   unshare -m bash               # private view, so the remount doesn't affect the running system
+   umask 077
+   mount -o remount,rw /sysroot
+   SHADOW=$(ls /sysroot/ostree/deploy/STATEROOT/deploy/*.0/etc/shadow)
+   HASH=$(openssl passwd -6)     # type the password twice
    awk -F: -v OFS=: -v h="$HASH" '$1=="abhay" {$2=h} 1' "$SHADOW" > /tmp/shadow
-   cat /tmp/shadow > "$SHADOW"                                # in place: keeps its SELinux label
+   cat /tmp/shadow > "$SHADOW" && rm /tmp/shadow    # in place: keeps its SELinux label
    grep -q '^abhay:\$6\$' "$SHADOW" && echo "password set"
-   reboot
+   exit; exit
+   sudo reboot
    ```
-   *Tested on a copy of the image's file, not yet on a real install.* If `sudo` doesn't take your password after boot, repeat from step 2.
-5. **First boot,** from the laptop:
+4. **Tailscale admin console:** remove the old `mephisto` (offline now), or the new one joins as `mephisto-1`.
+5. **Rejoin,** from the laptop over the public IP:
    ```sh
-   ssh-keygen -R <public-ip>; ssh-keygen -R mephisto.tail6aa22b.ts.net   # it has new host keys
-   ssh abhay@<public-ip>
-   sudo tailscale up                                          # open the printed link to join the tailnet
+   ssh-keygen -R <public-ip>; ssh-keygen -R mephisto.tail6aa22b.ts.net   # new host keys
+   ssh -i ~/.ssh/mephisto abhay@<public-ip>
+   sudo tailscale up --operator=abhay         # open the printed link
    ```
-6. **Oracle console:** delete the temporary TCP 22 rule. From now on, `ssh mephisto` goes over Tailscale only.
+6. **Oracle console:** delete the temporary TCP 22 rule.
+7. **Delete the old system** once the new one works (index 0 is the running one; remove the rest):
+   ```sh
+   sudo ostree admin status
+   sudo ostree admin undeploy 1              # repeat until only the new system is listed
+   sudo unshare -m sh -c 'mount -o remount,rw /sysroot && rm -rf /sysroot/ostree/deploy/OLD_STATEROOT'
+   ```
+
+If mephisto is unreachable or not on bootc anymore, the last resort is a new boot volume from Oracle's AlmaLinux 10 image (what mephisto was first created from), then `bootc install to-existing-root --acknowledge-destructive --cleanup` from it, and steps 3 onwards with the path from `ostree admin status`. Oracle may not offer *Replace boot volume* on this instance.
 
 Rescue: Oracle console → Instance → Console connection (serial console on `ttyAMA0`, log in as abhay). If an update broke the machine, pick the previous entry in the boot menu there, or run `sudo bootc rollback`.
