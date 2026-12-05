@@ -5,7 +5,7 @@ Each host's OS is a `Containerfile`. GitHub Actions builds it and pushes it to G
 and the machine updates itself from there.
 
 ```
-common/            files shared by every host (user abhay, SSH key and rules)
+common/            files shared by every host (user abhay, SSH keys and rules)
 hosts/<name>/      Containerfile + host-only files (update schedule, console)
 tests/             checks run on every image: check-image.sh + <host>.sh
 ```
@@ -13,6 +13,8 @@ tests/             checks run on every image: check-image.sh + <host>.sh
 | Host | Image | Base |
 |---|---|---|
 | mephisto (Oracle Cloud, ARM) | `ghcr.io/abhayprabhakarannair/furnace/mephisto` | AlmaLinux 10 bootc |
+
+**Who can log in:** abhay only, with a key from `common/usr/share/ssh/authorized_keys/abhay`: the laptop's and the phone's (Herdr app), each labelled. SSH is reachable only over Tailscale. Lost a device? Remove it from Tailscale first (cuts it off at once), then delete its key line in a PR.
 
 **No secrets in this repo, and none in the images.** Both are public. Passwords, logins and tokens are set on the machine and live in `/etc` or `/var`, which persist across image updates. The SSH key in the image is a *public* key, so that's fine.
 

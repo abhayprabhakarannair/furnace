@@ -22,7 +22,8 @@ key=/usr/share/ssh/authorized_keys/abhay
 check "abhay's SSH key is in the image" test -s "$key"
 check "SSH key file is root-owned, not writable by others" \
   bash -c "[ \"\$(stat -c %U:%a $key)\" = root:644 ]"
-check "SSH key is a valid public key"  ssh-keygen -lf "$key"
+check "every SSH key line is a valid public key" \
+  bash -c "grep -v '^#' $key | grep . | while read -r line; do echo \"\$line\" | ssh-keygen -lf - || exit 1; done"
 
 # sshd refuses to start without host keys; make throwaway ones for the test.
 ssh-keygen -A >/dev/null 2>&1
