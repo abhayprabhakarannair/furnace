@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # weekly rebuild to pick up AlmaLinux updates
+  workflow_dispatch:
+
+jobs:
+  mephisto:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install podman
+        run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
+      - name: Build
+        run: |
+          podman build -f hosts/mephisto/Containerfile \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+      - name: Push
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          podman push "$IMAGE:latest"
+          podman push "$IMAGE:${{ github.sha }}"

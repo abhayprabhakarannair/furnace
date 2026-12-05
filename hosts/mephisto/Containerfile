@@ -1,0 +1,18 @@
+# mephisto: Oracle Cloud ARM VM. Plain AlmaLinux 10 bootc plus Tailscale.
+# Build from the repo root: podman build -f hosts/mephisto/Containerfile .
+FROM quay.io/almalinuxorg/almalinux-bootc:10
+
+RUN curl -fsSLo /etc/yum.repos.d/tailscale.repo \
+      https://pkgs.tailscale.com/stable/rhel/10/tailscale.repo \
+ && dnf -y install tailscale \
+ && dnf clean all \
+ && rm -rf /var/cache/* /var/lib/dnf /var/log/*
+
+COPY common/ /
+COPY hosts/mephisto/files/ /
+
+# Create the users now too (not only at boot), so they exist on the very first boot.
+RUN systemd-sysusers \
+ && systemctl enable tailscaled.service bootc-fetch-apply-updates.timer
+
+RUN bootc container lint
