@@ -39,6 +39,7 @@ jobs:
 
   # Build, check, and (only on main, only if checks passed and the OS changed) publish.
   mephisto:
+    needs: secrets  # a failed secret scan stops everything, publishing included
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -62,7 +63,7 @@ jobs:
             -t "$IMAGE:latest" .
 
       - name: Check image
-        run: podman run --rm -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh
+        run: podman run --rm -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh mephisto
 
       # Fingerprint = every installed package (with version) + this host's files.
       # Same fingerprint as an image already published means nothing changed.
@@ -80,7 +81,7 @@ jobs:
           fi
 
       - name: Publish
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.fp.outputs.changed == 'true'
+        if: github.ref == 'refs/heads/main' && steps.fp.outputs.changed == 'true'
         env:
           FP: ${{ steps.fp.outputs.fp }}
         run: |
@@ -94,7 +95,7 @@ jobs:
   # Keep the 10 newest image versions in GHCR; delete older ones.
   cleanup:
     needs: mephisto
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     permissions:
       packages: write
