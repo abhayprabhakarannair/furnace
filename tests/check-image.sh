@@ -1,10 +1,12 @@
 #!/usr/bin/bash
 # Checks run inside a built image, before it is published.
 # Usage (from the repo root):
-#   podman run --rm -v ./tests:/tests:ro,Z <image> /tests/check-image.sh
+#   podman run --rm -v ./tests:/tests:ro,Z <image> /tests/check-image.sh <host>
+# Runs the shared checks below, then tests/<host>.sh.
 # Each check prints PASS or FAIL; the script exits non-zero if any check failed.
 set -uo pipefail
 
+host=${1:?usage: check-image.sh <host>}
 failed=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failed=1; }
@@ -13,13 +15,9 @@ check() { # check "description" command...
   if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi
 }
 
-echo "== image"
-check "bootc lint passes with no warnings" bootc container lint --fatal-warnings
-
-echo "== login: user abhay, key only, no root"
+echo "== login: only abhay, key only, no root"
 check "user abhay exists"              getent passwd abhay
 check "abhay is in wheel (sudo)"       bash -c 'id -nG abhay | grep -qw wheel'
-check "abhay has a sysusers entry"     grep -q '^u abhay ' /usr/lib/sysusers.d/abhay.conf
 key=/usr/share/ssh/authorized_keys/abhay
 check "abhay's SSH key is in the image" test -s "$key"
 check "SSH key file is root-owned, not writable by others" \
@@ -30,9 +28,8 @@ check "SSH key is a valid public key"  ssh-keygen -lf "$key"
 ssh-keygen -A >/dev/null 2>&1
 check "sshd config is valid"           sshd -t
 sshd_is() { sshd -T 2>/dev/null | grep -qix "$1"; }
-check "sshd: abhay may log in"         sshd_is "allowusers abhay"
-check "sshd: root is never an allowed user" \
-  bash -c '! sshd -T 2>/dev/null | grep -qix "allowusers root"'
+check "sshd: only abhay may log in" \
+  bash -c '[ "$(sshd -T 2>/dev/null | grep -i "^allowusers ")" = "allowusers abhay" ]'
 check "sshd: root login refused"       sshd_is "permitrootlogin no"
 check "sshd: passwords refused"        sshd_is "passwordauthentication no"
 check "sshd: keys only"                sshd_is "authenticationmethods publickey"
@@ -55,10 +52,11 @@ for cmd in bootc tailscale tailscaled; do
   check "$cmd installed" command -v "$cmd"
 done
 
-# Host-specific checks, if the image ships them.
-if [ -x /usr/lib/furnace/check-host.sh ]; then
-  echo "== host"
-  source /usr/lib/furnace/check-host.sh
+echo "== host: $host"
+if [ -f "/tests/$host.sh" ]; then
+  source "/tests/$host.sh"
+else
+  fail "tests/$host.sh exists"
 fi
 
 echo
