@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# Add missing /etc/shadow and /etc/gshadow entries, locked ("!*").
+#
+# Why: bootc merges /etc on every update. Once /etc/shadow has been changed on
+# the machine (for example by `passwd abhay`), the machine's copy wins, so a
+# user that a new image adds to /etc/passwd never gets a shadow entry. Without
+# one, PAM refuses that user's sessions ("could not obtain user info").
+#
+# Only appends lines; existing lines are never changed. Safe to run repeatedly.
+set -euo pipefail
+
+today=$(( $(date +%s) / 86400 ))
+
+# Print names in file $2 that are missing from file $1.
+missing() { awk -F: 'NR==FNR { s[$1]=1; next } !($1 in s) { print $1 }' "$1" "$2"; }
+
+for u in $(missing /etc/shadow /etc/passwd); do
+  echo "$u:!*:$today:0:99999:7:::" >> /etc/shadow
+  echo "shadow-sync: added locked /etc/shadow entry for user $u"
+done
+for g in $(missing /etc/gshadow /etc/group); do
+  echo "$g:!::" >> /etc/gshadow
+  echo "shadow-sync: added /etc/gshadow entry for group $g"
+done

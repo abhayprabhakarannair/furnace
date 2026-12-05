@@ -1,6 +1,6 @@
 [Unit]
 Description=Add missing shadow entries for users added by image updates
-Documentation=file:///usr/lib/furnace/shadow-sync
+Documentation=file:///usr/libexec/furnace/shadow-sync
 DefaultDependencies=no
 After=systemd-sysusers.service
 Before=systemd-user-sessions.service systemd-logind.service sshd.service
@@ -8,7 +8,7 @@ ConditionPathExists=/etc/shadow
 
 [Service]
 Type=oneshot
-ExecStart=/usr/lib/furnace/shadow-sync
+ExecStart=/usr/libexec/furnace/shadow-sync
 
 [Install]
 WantedBy=sysinit.target

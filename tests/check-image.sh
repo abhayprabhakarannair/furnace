@@ -56,15 +56,20 @@ echo "== users survive image updates"
 # entry. shadow-sync must add a locked entry and leave other entries alone.
 check "every user has a shadow entry" \
   bash -c '[ -z "$(awk -F: "NR==FNR{s[\$1]=1;next} !(\$1 in s){print \$1}" /etc/shadow /etc/passwd)" ]'
-check "shadow-sync repairs a user missing from /etc/shadow" bash -c '
+# Exactly what happened on mephisto: agent lost its shadow line, abhay kept a
+# password. Afterwards agent must be locked and every other line unchanged.
+check "shadow-sync repairs a missing user and touches nothing else" bash -c '
+  set -e
   cp -a /etc/shadow /tmp/shadow.orig
-  sed -i "/^abhay:/d" /etc/shadow
-  /usr/lib/furnace/shadow-sync >/dev/null
-  r=$(passwd -S abhay | cut -d" " -f2)
+  sed -i "/^abhay:/s/^abhay:[^:]*:/abhay:\$6\$testhash:/; /^agent:/d" /etc/shadow
+  grep -v "^agent:" /etc/shadow > /tmp/others.before
+  /usr/libexec/furnace/shadow-sync >/dev/null
+  grep -v "^agent:" /etc/shadow > /tmp/others.after
+  locked=$(passwd -S agent | cut -d" " -f2)
   cp -a /tmp/shadow.orig /etc/shadow
-  [ "$r" = L ]'
-check "shadow-sync leaves existing entries untouched" bash -c '
-  sum=$(sha256sum < /etc/shadow); /usr/lib/furnace/shadow-sync >/dev/null
+  [ "$locked" = L ] && cmp -s /tmp/others.before /tmp/others.after'
+check "shadow-sync changes nothing when all users have entries" bash -c '
+  sum=$(sha256sum < /etc/shadow); /usr/libexec/furnace/shadow-sync >/dev/null
   [ "$sum" = "$(sha256sum < /etc/shadow)" ]'
 
 echo "== tools"
