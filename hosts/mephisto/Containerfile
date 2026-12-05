@@ -19,4 +19,4 @@ COPY hosts/mephisto/files/ /
 RUN systemd-sysusers \
  && systemctl enable tailscaled.service bootc-fetch-apply-updates.timer
 
-RUN bootc container lint
+RUN bootc container lint --fatal-warnings

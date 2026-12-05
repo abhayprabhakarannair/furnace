@@ -8,7 +8,13 @@ on:
     - cron: "17 18 * * *"  # daily rebuild (23:47 IST) to pick up AlmaLinux updates
   workflow_dispatch:
 
+# One build per branch at a time; a newer push cancels an older PR build.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Build, check, and (only on main, only if every check passed) publish.
   mephisto:
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -18,19 +24,27 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
     steps:
       - uses: actions/checkout@v5
+
       - name: Install podman
         run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
+
+      # The Containerfile ends with `bootc container lint --fatal-warnings`,
+      # so a lint warning already fails here.
       - name: Build
         run: |
           podman build -f hosts/mephisto/Containerfile \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
-      - name: Push
-        if: github.event_name != 'pull_request'
+
+      - name: Check image
+        run: podman run --rm --no-hostname -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh
+
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          podman push "$IMAGE:latest"
           podman push "$IMAGE:${{ github.sha }}"
+          podman push "$IMAGE:latest"
 
   # GitHub turns off scheduled workflows after 60 days without repo activity.
   # Re-enabling this workflow through the API resets that timer, with no commits.
@@ -40,7 +54,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Keep the weekly schedule alive
+      - name: Keep the daily schedule alive
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/build.yml/enable"
