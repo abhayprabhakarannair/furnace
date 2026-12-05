@@ -3,9 +3,11 @@
 # Build from the repo root: podman build -f hosts/mephisto/Containerfile .
 FROM quay.io/almalinuxorg/almalinux-bootc:10
 
-# Repos: Tailscale's own, and EPEL (extra packages for AlmaLinux, e.g. gh, ripgrep, chezmoi).
+# Repos: Tailscale's and mise's own (both signed), and EPEL (extra packages for
+# AlmaLinux, e.g. gh, ripgrep, chezmoi).
 RUN curl -fsSLo /etc/yum.repos.d/tailscale.repo \
       https://pkgs.tailscale.com/stable/rhel/10/tailscale.repo \
+ && curl -fsSLo /etc/yum.repos.d/mise.repo https://mise.jdx.dev/rpm/mise.repo \
  && dnf -y install --setopt=install_weak_deps=False epel-release \
  && dnf -y install --setopt=install_weak_deps=False \
       tailscale \
@@ -15,6 +17,7 @@ RUN curl -fsSLo /etc/yum.repos.d/tailscale.repo \
       tmux \
       ripgrep \
       chezmoi \
+      mise \
  && dnf clean all \
  && rm -rf /var/cache/* /var/lib/dnf /var/log/*
 
