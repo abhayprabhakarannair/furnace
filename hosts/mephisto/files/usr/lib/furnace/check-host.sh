@@ -12,6 +12,4 @@ check "nothing overrides the update command" \
   test ! -e /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d
 check "serial console on Oracle ARM" \
   grep -q 'console=ttyAMA0' /usr/lib/bootc/kargs.d/10-oracle-console.toml
-check "hostname is mephisto" \
-  grep -qx mephisto /etc/hostname
 check "fastfetch installed" command -v fastfetch

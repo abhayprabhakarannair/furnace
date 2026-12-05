@@ -37,7 +37,7 @@ jobs:
             -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
 
       - name: Check image
-        run: podman run --rm --no-hostname -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh
+        run: podman run --rm -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh
 
       - name: Publish
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

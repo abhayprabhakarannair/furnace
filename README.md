@@ -33,13 +33,13 @@ Nothing reaches a machine unless it passes:
 
 1. **`bootc container lint --fatal-warnings`** (last line of each Containerfile): bootc's own image checks; any warning fails the build.
 2. **`tests/check-image.sh`**, run inside the built image: login rules (abhay only, key only, no root), SSH config, services enabled on boot, valid unit files, required tools.
-3. **`hosts/<name>/files/usr/lib/furnace/check-host.sh`**: checks for that machine only (update schedule, serial console, hostname, its packages).
+3. **`hosts/<name>/files/usr/lib/furnace/check-host.sh`**: checks for that machine only (update schedule, serial console, its packages).
 
 Run them locally before pushing:
 
 ```sh
 podman build -f hosts/mephisto/Containerfile -t localhost/furnace-mephisto:test .
-podman run --rm --no-hostname -v ./tests:/tests:ro,Z localhost/furnace-mephisto:test /tests/check-image.sh
+podman run --rm -v ./tests:/tests:ro,Z localhost/furnace-mephisto:test /tests/check-image.sh
 ```
 
 Pull requests run the same build and checks, but never publish.

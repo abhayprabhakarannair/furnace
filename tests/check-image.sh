@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 # Checks run inside a built image, before it is published.
 # Usage (from the repo root):
-#   podman run --rm --no-hostname -v ./tests:/tests:ro,Z <image> /tests/check-image.sh
+#   podman run --rm -v ./tests:/tests:ro,Z <image> /tests/check-image.sh
 # Each check prints PASS or FAIL; the script exits non-zero if any check failed.
 set -uo pipefail
 
