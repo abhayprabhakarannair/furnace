@@ -1,14 +1,20 @@
-# mephisto: Oracle Cloud ARM VM. AlmaLinux 10 bootc plus Tailscale and fastfetch.
+# mephisto: Oracle Cloud ARM VM and remote dev box. AlmaLinux 10 bootc,
+# Tailscale, and the system tools coding agents need.
 # Build from the repo root: podman build -f hosts/mephisto/Containerfile .
 FROM quay.io/almalinuxorg/almalinux-bootc:10
 
-# Repos: Tailscale's own, and EPEL (extra packages for AlmaLinux, e.g. fastfetch).
+# Repos: Tailscale's own, and EPEL (extra packages for AlmaLinux, e.g. gh, ripgrep).
+# Agent tools that update themselves (e.g. Claude Code) live in the agent's home, not here.
 RUN curl -fsSLo /etc/yum.repos.d/tailscale.repo \
       https://pkgs.tailscale.com/stable/rhel/10/tailscale.repo \
  && dnf -y install --setopt=install_weak_deps=False epel-release \
  && dnf -y install --setopt=install_weak_deps=False \
       tailscale \
       fastfetch \
+      git-core \
+      gh \
+      tmux \
+      ripgrep \
  && dnf clean all \
  && rm -rf /var/cache/* /var/lib/dnf /var/log/*
 

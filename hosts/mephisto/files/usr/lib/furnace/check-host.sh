@@ -13,3 +13,19 @@ check "nothing overrides the update command" \
 check "serial console on Oracle ARM" \
   grep -q 'console=ttyAMA0' /usr/lib/bootc/kargs.d/10-oracle-console.toml
 check "fastfetch installed" command -v fastfetch
+
+# The agent account: a normal user for coding agents, never an admin.
+check "user agent exists"                 getent passwd agent
+check "agent is NOT in wheel (no sudo)"   bash -c '! id -nG agent | grep -qw wheel'
+check "agent has a sysusers entry"        grep -q '^u agent ' /usr/lib/sysusers.d/agent.conf
+check "agent's home is private (0700)"    grep -qx 'd /var/home/agent 0700 agent agent -' /usr/lib/tmpfiles.d/agent.conf
+check "agent's services keep running after logout (linger)" \
+  grep -q '^f /var/lib/systemd/linger/agent ' /usr/lib/tmpfiles.d/agent.conf
+check "agent's SSH key is a valid public key" ssh-keygen -lf /usr/share/ssh/authorized_keys/agent
+check "sshd: exactly abhay and agent may log in" \
+  bash -c '[ "$(sshd -T 2>/dev/null | grep -i "^allowusers " | awk "{print \$2}" | sort -u | paste -sd,)" = "abhay,agent" ]'
+
+# Tools the agents use.
+for cmd in git gh tmux rg; do
+  check "$cmd installed" command -v "$cmd"
+done
