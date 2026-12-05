@@ -18,9 +18,10 @@ hosts/<name>/      Containerfile + host-only files
 ## Changing a machine
 
 1. Edit `hosts/<name>/Containerfile` (or files under `common/` or `hosts/<name>/files/`), then push to `main`.
-2. Actions builds and pushes `:latest`. It also rebuilds weekly to pick up AlmaLinux updates.
-3. On the machine, a daily timer downloads the new image. It never reboots by itself.
+2. Actions builds and pushes `:latest`. It also rebuilds daily to pick up AlmaLinux updates.
+3. mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads the newest image and reboots into it, but only if something changed.
    - Apply now: `sudo bootc upgrade --apply` (downloads if needed, then reboots)
+   - When's the next update run: `systemctl list-timers bootc-fetch-apply-updates.timer`
    - See what's running or staged: `sudo bootc status`
    - Undo the last update: `sudo bootc rollback`, then reboot
 
