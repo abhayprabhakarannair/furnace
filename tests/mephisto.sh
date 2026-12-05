@@ -9,7 +9,7 @@ check "updates apply, rebooting only if the image changed" \
 check "nothing overrides the update command" \
   test ! -e /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d
 
-for cmd in fastfetch git gh tmux rg; do
+for cmd in fastfetch git gh tmux rg chezmoi; do
   check "$cmd installed" command -v "$cmd"
 done
 
