@@ -17,7 +17,7 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install podman
         run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
       - name: Build
