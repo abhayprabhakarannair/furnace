@@ -17,8 +17,8 @@ hosts/<name>/      Containerfile + host-only files
 
 ## Changing a machine
 
-1. Edit `hosts/<name>/Containerfile` (or files under `common/` or `hosts/<name>/files/`), then push to `main`.
-2. Actions builds the image, checks it, and publishes `:latest` only if every check passed. It also rebuilds daily to pick up AlmaLinux updates.
+1. Edit `hosts/<name>/Containerfile` (or files under `common/` or `hosts/<name>/files/`) on a branch, and open a pull request. `main` is protected: changes land only through a PR whose checks passed.
+2. After merge, Actions builds the image, checks it, and publishes `:latest` only if every check passed **and** the OS actually changed. It also rebuilds daily to pick up AlmaLinux updates; days with no package changes publish nothing.
 3. mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads the newest image and reboots into it, but only if something changed.
    - Apply now: `sudo bootc upgrade --apply` (downloads if needed, then reboots)
    - When's the next update run: `systemctl list-timers bootc-fetch-apply-updates.timer`
@@ -31,9 +31,10 @@ hosts/<name>/      Containerfile + host-only files
 
 Nothing reaches a machine unless it passes:
 
-1. **`bootc container lint --fatal-warnings`** (last line of each Containerfile): bootc's own image checks; any warning fails the build.
-2. **`tests/check-image.sh`**, run inside the built image: login rules (abhay only, key only, no root), SSH config, services enabled on boot, valid unit files, required tools.
-3. **`hosts/<name>/files/usr/lib/furnace/check-host.sh`**: checks for that machine only (update schedule, serial console, its packages).
+1. **gitleaks** scans the repo's whole history for secrets (tokens, private keys, passwords). This repo is public: a leaked secret is readable by anyone.
+2. **`bootc container lint --fatal-warnings`** (last line of each Containerfile): bootc's own image checks; any warning fails the build.
+3. **`tests/check-image.sh`**, run inside the built image: login rules (abhay only, key only, no root), SSH config, services enabled on boot, valid unit files, required tools.
+4. **`hosts/<name>/files/usr/lib/furnace/check-host.sh`**: checks for that machine only (update schedule, serial console, its packages).
 
 Run them locally before pushing:
 
@@ -43,6 +44,12 @@ podman run --rm -v ./tests:/tests:ro,Z localhost/furnace-mephisto:test /tests/ch
 ```
 
 Pull requests run the same build and checks, but never publish.
+
+## Publishing and housekeeping
+
+- Each published image gets three tags: `latest`, the commit SHA, and `fp-<fingerprint>` (a hash of every installed package version plus this host's files). A build whose fingerprint is already published is skipped, so machines don't download or reboot for nothing.
+- GHCR keeps the 10 newest versions; older ones are deleted after each publish.
+- Every action and the gitleaks image are pinned to an exact commit or digest. Dependabot opens a PR when they have a new release.
 
 ## Installing on an existing VM (what was done for mephisto)
 
