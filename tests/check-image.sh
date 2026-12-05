@@ -40,15 +40,32 @@ check "sshd: no agent forwarding"      sshd_is "allowagentforwarding no"
 
 echo "== services start on boot"
 for unit in sshd.service NetworkManager.service chronyd.service \
-            tailscaled.service bootc-fetch-apply-updates.timer; do
+            tailscaled.service bootc-fetch-apply-updates.timer furnace-shadow-sync.service; do
   check "$unit enabled" bash -c "[ \"\$(systemctl is-enabled $unit)\" = enabled ]"
 done
 
 echo "== unit files are valid"
-for unit in tailscaled.service bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service; do
+for unit in tailscaled.service bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service \
+            furnace-shadow-sync.service; do
   # systemd-analyze prints warnings without failing, so treat any output as a failure.
   check "$unit" bash -c "[ -z \"\$(systemd-analyze verify $unit 2>&1)\" ]"
 done
+
+echo "== users survive image updates"
+# Recreate the bootc /etc-merge bug: a user in /etc/passwd with no /etc/shadow
+# entry. shadow-sync must add a locked entry and leave other entries alone.
+check "every user has a shadow entry" \
+  bash -c '[ -z "$(awk -F: "NR==FNR{s[\$1]=1;next} !(\$1 in s){print \$1}" /etc/shadow /etc/passwd)" ]'
+check "shadow-sync repairs a user missing from /etc/shadow" bash -c '
+  cp -a /etc/shadow /tmp/shadow.orig
+  sed -i "/^abhay:/d" /etc/shadow
+  /usr/lib/furnace/shadow-sync >/dev/null
+  r=$(passwd -S abhay | cut -d" " -f2)
+  cp -a /tmp/shadow.orig /etc/shadow
+  [ "$r" = L ]'
+check "shadow-sync leaves existing entries untouched" bash -c '
+  sum=$(sha256sum < /etc/shadow); /usr/lib/furnace/shadow-sync >/dev/null
+  [ "$sum" = "$(sha256sum < /etc/shadow)" ]'
 
 echo "== tools"
 for cmd in bootc tailscale tailscaled; do
