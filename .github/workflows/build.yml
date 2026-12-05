@@ -8,7 +8,36 @@ on:
     - cron: "17 18 * * *"  # daily rebuild (23:47 IST) to pick up AlmaLinux updates
   workflow_dispatch:
 
+# One run per branch at a time; a newer push cancels an older PR run.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}  # each job asks for only what it needs
+
+env:
+  # Pinned by digest: a moved tag upstream can't change what runs here.
+  GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
 jobs:
+  # Fail if any commit in the repo's history contains a secret.
+  secrets:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history: a secret removed in a later commit still counts
+      - name: Install podman
+        run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
+      - name: Scan with gitleaks
+        run: |
+          podman run --rm \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            -v "$PWD:/repo:ro,Z" "$GITLEAKS" git /repo --redact --no-banner --exit-code 1
+
+  # Build, check, and (only on main, only if checks passed and the OS changed) publish.
   mephisto:
     runs-on: ubuntu-24.04-arm
     permissions:
@@ -17,20 +46,64 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
     steps:
-      - uses: actions/checkout@v5
-      - name: Install podman
-        run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install podman and skopeo
+        run: |
+          command -v podman && command -v skopeo || \
+            (sudo apt-get update && sudo apt-get install -y podman skopeo)
+
+      # The Containerfile ends with `bootc container lint --fatal-warnings`,
+      # so a lint warning already fails here.
       - name: Build
         run: |
           podman build -f hosts/mephisto/Containerfile \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
-      - name: Push
-        if: github.event_name != 'pull_request'
+            -t "$IMAGE:latest" .
+
+      - name: Check image
+        run: podman run --rm -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh
+
+      # Fingerprint = every installed package (with version) + this host's files.
+      # Same fingerprint as an image already published means nothing changed.
+      - name: Fingerprint
+        id: fp
+        run: |
+          fp=$( { podman run --rm "$IMAGE:latest" rpm -qa | sort
+                  git rev-parse HEAD:common HEAD:hosts/mephisto; } | sha256sum | cut -c1-16 )
+          echo "fp=$fp" >> "$GITHUB_OUTPUT"
+          if skopeo inspect --no-creds "docker://$IMAGE:fp-$fp" >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Unchanged since the published image (fp-$fp): nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.fp.outputs.changed == 'true'
+        env:
+          FP: ${{ steps.fp.outputs.fp }}
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          podman push "$IMAGE:latest"
+          podman tag "$IMAGE:latest" "$IMAGE:${{ github.sha }}" "$IMAGE:fp-$FP"
           podman push "$IMAGE:${{ github.sha }}"
+          podman push "$IMAGE:fp-$FP"
+          podman push "$IMAGE:latest"   # last: machines only see it once the rest is up
+          echo "Published $IMAGE:latest (fp-$FP)." >> "$GITHUB_STEP_SUMMARY"
+
+  # Keep the 10 newest image versions in GHCR; delete older ones.
+  cleanup:
+    needs: mephisto
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55  # v5.0.0
+        with:
+          package-name: furnace/mephisto
+          package-type: container
+          min-versions-to-keep: 10
 
   # GitHub turns off scheduled workflows after 60 days without repo activity.
   # Re-enabling this workflow through the API resets that timer, with no commits.
@@ -40,7 +113,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Keep the weekly schedule alive
+      - name: Keep the daily schedule alive
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/build.yml/enable"

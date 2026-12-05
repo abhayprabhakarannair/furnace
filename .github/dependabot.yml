@@ -1,0 +1,8 @@
+# Opens a PR when a pinned GitHub Action has a new release.
+# The PR runs the same checks as any change; you review and merge it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
