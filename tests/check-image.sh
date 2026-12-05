@@ -35,6 +35,11 @@ check "sshd: passwords refused"        sshd_is "passwordauthentication no"
 check "sshd: keys only"                sshd_is "authenticationmethods publickey"
 check "sshd: no agent forwarding"      sshd_is "allowagentforwarding no"
 
+# Rootless podman maps container users onto these ranges. useradd fills them
+# in; systemd-sysusers (which creates abhay) doesn't, so the image ships them.
+check "abhay has subordinate UIDs (rootless podman)" bash -c '[ "$(getsubids abhay)" = "0: abhay 524288 65536" ]'
+check "abhay has subordinate GIDs (rootless podman)" bash -c '[ "$(getsubids -g abhay)" = "0: abhay 524288 65536" ]'
+
 echo "== services start on boot"
 for unit in sshd.service NetworkManager.service chronyd.service \
             tailscaled.service bootc-fetch-apply-updates.timer; do
