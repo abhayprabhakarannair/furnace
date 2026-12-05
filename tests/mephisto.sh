@@ -9,7 +9,7 @@ check "updates apply, rebooting only if the image changed" \
 check "nothing overrides the update command" \
   test ! -e /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d
 
-for cmd in fastfetch git gh tmux rg chezmoi; do
+for cmd in fastfetch git gh tmux rg chezmoi mise; do
   check "$cmd installed" command -v "$cmd"
 done
 
@@ -17,3 +17,7 @@ done
 # machine, where /var is its own mount; here we can only check the file parses.
 check "fastfetch config is valid" \
   bash -c '[ -z "$(fastfetch --pipe -l none 2>&1 >/dev/null)" ]'
+
+# Linger: run the image's own tmpfiles rule the way boot does, then check its result.
+check "abhay's services keep running after logout (linger)" \
+  bash -c 'systemd-tmpfiles --create --prefix /var/lib/systemd/linger >/dev/null 2>&1; test -f /var/lib/systemd/linger/abhay'
