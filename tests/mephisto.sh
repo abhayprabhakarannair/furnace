@@ -88,15 +88,16 @@ check "check: fails when Tailscale is not Running" gbfail TS_STATE=NeedsLogin DO
 # The snippet sync, against fixture directories.
 sync=/usr/libexec/furnace/greenboot-grub-sync
 hdr='# Managed by furnace (greenboot-grub-sync): copy of 08_greenboot.cfg. Do not edit.'
+marker41="### BEGIN 41_custom.cfg ###"
 fx() { rm -rf "$t/g"; mkdir -p "$t/g"; echo "$1" >"$t/g/grub.cfg"; }
 runsync() { GRUB_DIR="$t/g" SNIPPET="$snippet" "$sync"; }
 want() { { echo "$hdr"; cat "$snippet"; } | cmp -s - "$t/g/custom.cfg"; }
-fx "# static"
+fx "$marker41"
 runsync
 check "sync: missing custom.cfg is created (header + snippet, mode 0600)" \
   bash -c "[ \"\$(stat -c %a $t/g/custom.cfg)\" = 600 ]"
 check "sync: created content is header + snippet" want
-touch -d '2001-01-01' "$t/g/custom.cfg"
+touch -d @978307200 "$t/g/custom.cfg"
 runsync
 check "sync: identical custom.cfg is left untouched" \
   bash -c "[ \"\$(stat -c %Y $t/g/custom.cfg)\" = 978307200 ]"
@@ -107,10 +108,23 @@ fx '### BEGIN 08_greenboot.cfg ###'
 { echo "$hdr"; echo old; } >"$t/g/custom.cfg"
 runsync
 check "sync: grub.cfg already has the snippet, so our custom.cfg is removed" test ! -e "$t/g/custom.cfg"
-fx "# static"
+fx "$marker41"
 echo "someone else's" >"$t/g/custom.cfg"
 check "sync: foreign custom.cfg makes it fail" bash -c "! GRUB_DIR=$t/g SNIPPET=$snippet $sync 2>/dev/null"
 check "sync: foreign custom.cfg is left untouched" bash -c "[ \"\$(cat $t/g/custom.cfg)\" = \"someone else's\" ]"
+# grub.cfg counts on its own: a foreign custom.cfg is no problem, only a warning.
+fx '### BEGIN 08_greenboot.cfg ###'
+echo "someone else's" >"$t/g/custom.cfg"
+check "sync: snippet in grub.cfg + foreign custom.cfg: warns, exits 0" \
+  bash -c "GRUB_DIR=$t/g SNIPPET=$snippet $sync 2>/dev/null"
+check "sync: ...and leaves it untouched" bash -c "[ \"\$(cat $t/g/custom.cfg)\" = \"someone else's\" ]"
+# custom.cfg only counts if grub.cfg sources it.
+fx "# static"
+check "sync: grub.cfg neither counts nor sources custom.cfg: fails" bash -c "! GRUB_DIR=$t/g SNIPPET=$snippet $sync 2>/dev/null"
+check "sync: ...and writes nothing" test -z "$(ls -A $t/g | grep -v '^grub.cfg$')"
+fx "$marker41"
+check "sync: missing snippet file fails" bash -c "! GRUB_DIR=$t/g SNIPPET=$t/nope $sync 2>/dev/null"
+check "sync: ...and writes nothing (no header-only file)" test -z "$(ls -A $t/g | grep -v '^grub.cfg$')"
 
 # The guard's own command, taken from the drop-in, run against fixture files.
 guard=$(sed -n 's/^ExecCondition=//p' "$dropin")
@@ -118,13 +132,14 @@ g() { # g <grub.cfg content> <custom.cfg content>: run the guard on those files
   printf '%s\n' "$1" >"$t/grub.cfg"; printf '%s\n' "$2" >"$t/custom.cfg"
   bash -c "${guard//\/boot\/grub2\//$t/}"
 }
+gno() { ! g "$@"; }
 check "guard: snippet in grub.cfg passes"   g "decrement boot_counter" "x"
-check "guard: snippet in custom.cfg passes" g "x" "decrement boot_counter"
+check "guard: snippet in custom.cfg, sourced by grub.cfg, passes" g "$marker41" "decrement boot_counter"
+check "guard: snippet in custom.cfg but grub.cfg doesn't source it fails" gno "x" "decrement boot_counter"
 # A fresh install: the snippet is in grub.cfg and there is no custom.cfg. grep -s
 # must stay quiet about the missing file and still return 0.
 check "guard: snippet in grub.cfg, custom.cfg absent, passes" \
   bash -c "printf 'decrement boot_counter\n' >$t/grub.cfg; rm -f $t/custom.cfg; ${guard//\/boot\/grub2\//$t/}"
-gno() { ! g "$@"; }
 check "guard: no snippet fails"             gno x x
 
 # greenboot itself finds our script. In a container it can't see systemd, so the

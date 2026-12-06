@@ -22,11 +22,25 @@ if grep -qxF '### BEGIN 08_greenboot.cfg ###' "$dir/grub.cfg"; then
     if [ "$(head -n1 "$custom")" = "$header" ]; then
       remove=1
     else
-      echo "greenboot-grub-sync: $custom is not ours, leaving it" >&2
-      exit 1
+      # Nothing to do: grub.cfg counts on its own, and it isn't our file to touch.
+      echo "greenboot-grub-sync: warning: $custom is not ours, leaving it" >&2
+      exit 0
     fi
   fi
   [ -z "${remove:-}" ] && exit 0
+fi
+
+# custom.cfg only counts if grub.cfg sources it (bootupd's 41_custom.cfg block).
+# Fail loudly instead of writing a file GRUB would ignore.
+if [ -z "${remove:-}" ]; then
+  if ! grep -qxF '### BEGIN 41_custom.cfg ###' "$dir/grub.cfg"; then
+    echo "greenboot-grub-sync: $dir/grub.cfg neither counts boots nor sources custom.cfg" >&2
+    exit 1
+  fi
+  if [ ! -s "$snippet" ]; then
+    echo "greenboot-grub-sync: $snippet is missing or empty" >&2
+    exit 1
+  fi
 fi
 
 # Mount /boot read-write only when it is really read-only (bootc's default).
