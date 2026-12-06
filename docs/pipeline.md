@@ -31,3 +31,5 @@ sudo sh -c 'echo "NAME:!*:::::::" >> /etc/shadow; echo "NAME:!::" >> /etc/gshado
 ```
 
 Service users (for containers etc.) don't log in, so they don't need this.
+
+The image makes homes with tmpfiles, not `useradd`, so they get no `/etc/skel` files and SSH login shells never load `~/.bashrc` (dotfiles ships `.bash_profile` for this). Test a login PATH with `env -i HOME=... bash -lic`: a plain `ssh host cmd` does load `~/.bashrc`, so it hides the gap.
