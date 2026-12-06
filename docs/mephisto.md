@@ -10,7 +10,10 @@ mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads t
 - When's the next update run: `systemctl list-timers bootc-fetch-apply-updates.timer`
 - See what's running or staged: `sudo bootc status`
 - Undo the last update: `sudo bootc rollback`, then reboot
-- Files edited in `/etc` on the machine stop following the image, without a warning. List them with `sudo ostree admin config-diff`; to take the image's version again, copy it from `/usr/etc`.
+- Files edited in `/etc` on the machine stop following the image, without a warning. List them with `sudo ostree admin config-diff`; to take the image's version again, copy it from `/usr/etc`: `sudo cp -a --remove-destination /usr/etc/FILE /etc/FILE`.
+  - Never copy these back, they are meant to differ: `shadow`, `gshadow`, `passwd`, `group`, `machine-id`.
+  - Files made by tmpfiles `A` entries (e.g. the SSH host keys) have no copy in `/usr/etc`.
+  - For a unit symlink (e.g. under `/etc/systemd/system`), run `systemctl enable` on the unit instead of copying.
 
 ## Signed updates
 
