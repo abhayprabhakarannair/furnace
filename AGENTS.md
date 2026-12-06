@@ -48,7 +48,7 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
   `/usr/lib` drop-ins (sysusers.d, tmpfiles.d, systemd unit drop-ins).
 - systemd-sysusers doesn't fill `/etc/subuid` and `/etc/subgid`, so `common/` ships
   them for rootless podman.
-- **The fingerprint** (`rpm -qa` plus the trees of `common/` and `hosts/<name>/`)
+- **The fingerprint** (`rpm -qa`, the base image digest, and the trees of `common/` and `hosts/<name>/`)
   decides whether a build publishes. Changes to docs, tests or the workflow publish
   nothing, by design. See `docs/pipeline.md` for its known gaps.
 - Keep the last line of every Containerfile `bootc container lint --fatal-warnings`.

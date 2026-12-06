@@ -4,22 +4,10 @@ From a review of both repos on 2026-12-06 (four reviewers: dev container, furnac
 security, day-to-day use). Not started: these need a design review first.
 Security hardening is tracked separately, not in this public repo.
 
-## 1. Fix the publish gate
-
-**Risks:**
-- The fingerprint (`rpm -qa` plus the trees of `common/` and `hosts/mephisto/`)
-  misses a re-spun base image with the same packages. Add the base image digest.
-- `skopeo inspect ... 2>&1` treats any error as "not published", so a rate limit
-  means a duplicate publish and a needless reboot. Match "manifest unknown" only.
-
-- The cleanup job keeps the 10 newest GHCR *versions*. Each signature (`sha256-<digest>.sig`)
-  is a version too, so about 5 images survive, not 10. Check what `delete-package-versions`
-  does with them, and that it never deletes the signature of the image `latest` points at.
+## 1. Publish gate: what's left
 
 **Nits:**
-- `persist-credentials: false` on both checkouts.
-- Add your own `org.opencontainers.image.revision` and `version` labels (the base's
-  `almalinux-bootc` labels show today).
+- Add a `version` label (the base's `almalinux-bootc` labels show today).
 - Consider committing the Tailscale and mise `.repo` files instead of curling them,
   so they're in git and in the fingerprint.
 
@@ -62,12 +50,3 @@ and a reboot. Options:
   week. Decide whether that's intended.
 - `keepalive` (`PUT .../enable`) resetting the 60-day timer is undocumented
   behaviour: verify or replace it.
-
-## 3. Skip the build when only docs change
-
-Every PR builds and tests the full image, even when it changes only docs (furnace#14,
-docs only, took 14 minutes). A workflow-level `paths:` filter won't do: a required
-check that never runs leaves the PR waiting forever. Instead, add a first step to the
-job that diffs the PR against its base. When only `*.md`, `docs/` or `TODO.md`
-changed, skip the build and test steps, so the job still passes quickly. On `main`,
-`schedule` and `workflow_dispatch`, always run in full.

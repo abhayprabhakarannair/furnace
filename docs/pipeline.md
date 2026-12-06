@@ -17,7 +17,7 @@ Two jobs. `mephisto` builds, checks and fingerprints the image with read-only ac
 
 - **Hand-over:** `mephisto` saves the image it tested (`podman save`, uploaded as an artifact, kept one day) and `publish` loads and pushes that same image. A rebuild in `publish` would be a different image from the one that passed the checks. The pushed digest differs from the build's, because the registry copy is compressed; the layers are the same.
 - **Order:** push the commit-SHA tag, **sign the digest** with cosign, verify (below), then move `latest`, then `fp-<fingerprint>` last. `fp-` is the "done" marker: if any step fails, the next run sees no `fp-` tag and publishes again. Machines only ever see `latest`, and only after it is signed and verified.
-- **Tags:** `latest`, the commit SHA and `fp-<fingerprint>` (a hash of every installed package version plus `common/` and `hosts/<name>/`). Docs and READMEs are outside the fingerprint, so editing them publishes nothing. The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
+- **Tags:** `latest`, the commit SHA and `fp-<fingerprint>` (a hash of every installed package version, the base image digest, and `common/` and `hosts/<name>/`). Docs and READMEs are outside the fingerprint, so editing them publishes nothing. The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
 - **Unchanged means** `fp-<fingerprint>` exists *and* has the same digest as `latest`. So a revert (back to a state whose `fp-` tag still exists) publishes again: it pushes the new build, and `latest` and `fp-` move to it.
 - The GHCR package must stay public: machines pull without logging in.
 
@@ -36,7 +36,7 @@ mephisto must only install images that `main` built. GitHub gives every branch's
 
 ## Housekeeping
 
-- GHCR keeps the 10 newest versions; older ones are deleted after each publish.
+- GHCR keeps the 20 newest versions (about 10 images: each signature is a version too); older ones are deleted after each publish. If GHCR can't be asked whether a tag exists (rate limit, outage), the job fails instead of publishing again.
 - Every action and the gitleaks image are pinned to an exact commit or digest. Dependabot opens a PR when an action has a new release; the gitleaks digest (`GITLEAKS` in the workflow) is updated by hand.
 
 ## Adding a login user later

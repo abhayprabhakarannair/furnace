@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # full history: a secret removed in a later commit still counts
       - name: Install podman
         run: command -v podman || (sudo apt-get update && sudo apt-get install -y podman)
@@ -51,6 +52,8 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install podman and skopeo
         run: |
@@ -69,6 +72,7 @@ jobs:
         run: |
           podman build -f hosts/mephisto/Containerfile \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
             -t "$IMAGE:latest" .
 
       - name: Check image
@@ -85,10 +89,21 @@ jobs:
       - name: Fingerprint
         id: fp
         run: |
+          base=$(sed -n 's/^FROM //p' hosts/mephisto/Containerfile)
           fp=$( { podman run --rm "$IMAGE:latest" rpm -qa | sort
+                  podman image inspect --format '{{.Digest}}' "$base"
                   git rev-parse HEAD:common HEAD:hosts/mephisto; } | sha256sum | cut -c1-16 )
           echo "fp=$fp" >> "$GITHUB_OUTPUT"
-          digest() { skopeo inspect --no-creds --format '{{.Digest}}' "docker://$IMAGE:$1" 2>/dev/null || true; }
+          # Empty only when the tag doesn't exist. Any other error (rate limit, outage)
+          # fails the job, rather than passing for "changed" and publishing again.
+          digest() {
+            local out
+            if out=$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$IMAGE:$1" 2>&1); then
+              echo "$out"
+            elif ! grep -q 'manifest unknown' <<<"$out"; then
+              echo "$out" >&2; return 1
+            fi
+          }
           at_fp=$(digest "fp-$fp")
           at_latest=$(digest latest)
           if [ -n "$at_fp" ] && [ "$at_fp" = "$at_latest" ]; then
@@ -180,7 +195,9 @@ jobs:
           done
           echo "Published $IMAGE:latest (fp-$FP)." >> "$GITHUB_STEP_SUMMARY"
 
-  # Keep the 10 newest image versions in GHCR; delete older ones.
+  # Keep the 20 newest GHCR versions, about 10 images: each image's signature
+  # (sha256-<digest>.sig) is a version too. `latest` and its signature are always
+  # the newest two, so they are never deleted.
   cleanup:
     needs: [mephisto, publish]
     if: always() && github.ref == 'refs/heads/main' && needs.mephisto.result == 'success' && needs.publish.result != 'failure'
@@ -192,7 +209,7 @@ jobs:
         with:
           package-name: furnace/mephisto
           package-type: container
-          min-versions-to-keep: 10
+          min-versions-to-keep: 20
 
   # GitHub turns off scheduled workflows after 60 days without repo activity.
   # Re-enabling this workflow through the API resets that timer, with no commits.
