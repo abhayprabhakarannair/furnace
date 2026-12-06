@@ -29,6 +29,8 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
   passwords. Machine secrets live on the machine, in `/etc` or `/var`.
 - **Work through PRs only.** `main` is protected and wants signed commits. Branch,
   push, open a PR, and wait for CI. Never merge your own PR: the owner merges.
+- On mephisto, commits are signed with its own `~/.ssh/github` key (GitHub signing
+  key "mephisto").
 - **CI decides.** A change is done when CI is green. If you couldn't test something,
   say so plainly in the PR instead of guessing. Prefer adding a check to
   `tests/` that fails without your fix, and show that it does.
@@ -37,6 +39,8 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
 - **Files in `/etc`:** bootc keeps the machine's own copy of any file changed there,
   so a file you ship in `/etc` may never reach a machine that edited it. Prefer
   `/usr/lib` drop-ins (sysusers.d, tmpfiles.d, systemd unit drop-ins).
+- systemd-sysusers doesn't fill `/etc/subuid` and `/etc/subgid`, so `common/` ships
+  them for rootless podman.
 - **The fingerprint** (`rpm -qa` plus the trees of `common/` and `hosts/<name>/`)
   decides whether a build publishes. Changes to docs, tests or the workflow publish
   nothing, by design. See `docs/pipeline.md` for its known gaps.
