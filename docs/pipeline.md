@@ -14,6 +14,8 @@ Nothing reaches a machine unless it passes, in this order:
 
 - Each published image gets three tags: `latest`, the commit SHA, and `fp-<fingerprint>` (a hash of every installed package version plus `common/` and `hosts/<name>/`). A build whose fingerprint is already published is skipped, so machines don't download or reboot for nothing. Docs and READMEs are outside the fingerprint, so editing them publishes nothing.
 - The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
+- Known gap (see TODO.md): going back to an earlier state (a revert) publishes nothing, because that fingerprint's tag still exists, so `latest` stays on the newer image. Until it's fixed: roll back on the machine (`sudo bootc rollback`), or make the revert also change a file under `hosts/` or `common/` (a comment will do), which gives it a new fingerprint.
+- The GHCR package must stay public: machines pull without logging in.
 
 ## Housekeeping
 
