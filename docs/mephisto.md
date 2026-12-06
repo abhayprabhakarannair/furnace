@@ -10,6 +10,7 @@ mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads t
 - When's the next update run: `systemctl list-timers bootc-fetch-apply-updates.timer`
 - See what's running or staged: `sudo bootc status`
 - Undo the last update: `sudo bootc rollback`, then reboot
+- Files edited in `/etc` on the machine stop following the image, without a warning. List them with `sudo ostree admin config-diff`; to take the image's version again, copy it from `/usr/etc`.
 
 ## Signed updates
 
