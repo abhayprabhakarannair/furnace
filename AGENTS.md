@@ -17,7 +17,7 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
   in CI.
 - `.github/workflows/build.yml`: gitleaks → build → checks → fingerprint → publish
   (`main` only).
-- `docs/`: runbook (`mephisto.md`) and pipeline (`pipeline.md`)..
+- `docs/`: runbook (`mephisto.md`) and pipeline (`pipeline.md`).
 - The dev container where agents usually run is **not** here: it's in the dotfiles
   repo (`devcontainer/`). It depends on this repo for abhay's subuid range
   (1048576), podman, `podman-restart` and linger.
