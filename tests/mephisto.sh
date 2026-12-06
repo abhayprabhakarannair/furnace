@@ -21,3 +21,6 @@ check "fastfetch config is valid" \
 # Linger: run the image's own tmpfiles rule the way boot does, then check its result.
 check "abhay's services keep running after logout (linger)" \
   bash -c 'systemd-tmpfiles --create --prefix /var/lib/systemd/linger >/dev/null 2>&1; test -f /var/lib/systemd/linger/abhay'
+
+check "no weekly install-count ping (rpm-ostree-countme masked)" \
+  bash -c '[ "$(systemctl is-enabled rpm-ostree-countme.timer 2>/dev/null)" = masked ]'

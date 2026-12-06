@@ -26,7 +26,10 @@ COPY hosts/mephisto/files/ /
 
 # Create the users in the image itself, so an install copies them into /etc
 # and the checks below and in CI can see them.
+# Masked: rpm-ostree-countme, a weekly anonymous install-count ping to Fedora's
+# mirrors. Not needed, and it fails here (EPEL's repo URL uses a variable it doesn't fill in).
 RUN systemd-sysusers \
- && systemctl enable tailscaled.service bootc-fetch-apply-updates.timer
+ && systemctl enable tailscaled.service bootc-fetch-apply-updates.timer \
+ && systemctl mask rpm-ostree-countme.timer
 
 RUN bootc container lint --fatal-warnings
