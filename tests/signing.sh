@@ -26,10 +26,12 @@ failed=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failed=1; }
 
+podman pull -q --retry 3 "$registry" >/dev/null   # Docker Hub rate limits
 podman run -d --name "$name" -p 127.0.0.1::5000 "$registry" >/dev/null
 port=$(podman port "$name" 5000/tcp | sed 's/.*://;q')
 repo=localhost:$port/furnace-test
 for _ in $(seq 30); do curl -fs "http://localhost:$port/v2/" >/dev/null && break; sleep 1; done
+curl -fs "http://localhost:$port/v2/" >/dev/null || { echo "FAIL  registry did not start"; exit 1; }
 
 # Two different tiny images: signed and unsigned.
 for n in signed unsigned; do
