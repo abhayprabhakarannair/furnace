@@ -49,7 +49,7 @@ After an update, mephisto must prove it works, or it goes back.
 
 ### One-time failed-boot test
 
-Do this once, with the Oracle serial console open (see Rescue). It makes only the *new* image fail, so the old one stays healthy. It needs a published image that differs from the running one; if there is none, `sudo bootc switch` to another tag.
+Do this once, with the Oracle serial console open (see Rescue). It makes only the *new* image fail, so the old one stays healthy. It needs a newer published image that also has greenboot: wait until `sudo bootc upgrade --check` shows one. Don't `bootc switch` to an older tag instead: an image without greenboot can't run the check, and `switch` without `--enforce-container-sigpolicy` turns signature checking off.
 
 1. Record the running image and make a check that fails on any other image. Do this **before** staging: the new image gets a copy of `/etc` when it is staged.
    ```sh
