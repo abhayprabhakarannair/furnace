@@ -19,6 +19,7 @@ Two jobs. `mephisto` builds, checks and fingerprints the image with read-only ac
 - **Order:** push the commit-SHA tag, **sign the digest** with cosign, verify (below), then move `latest`, then `fp-<fingerprint>` last. `fp-` is the "done" marker: if any step fails, the next run sees no `fp-` tag and publishes again. Machines only ever see `latest`, and only after it is signed and verified.
 - **Tags:** `latest`, the commit SHA and `fp-<fingerprint>` (a hash of every installed package version, the base image digest, and `common/` and `hosts/<name>/`). Docs and READMEs are outside the fingerprint, so editing them publishes nothing. The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
 - **Unchanged means** `fp-<fingerprint>` exists *and* has the same digest as `latest`. So a revert (back to a state whose `fp-` tag still exists) publishes again: it pushes the new build, and `latest` and `fp-` move to it.
+- **Known gap:** the Tailscale and mise `.repo` files are fetched with `curl` in `hosts/mephisto/Containerfile`, so they are not in the fingerprint. A change at those URLs shows up only through the package versions it brings (`rpm -qa`).
 - The GHCR package must stay public: machines pull without logging in.
 
 ### Signing
