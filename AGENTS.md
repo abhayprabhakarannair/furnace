@@ -13,6 +13,9 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
 - `common/`: files for every host (user abhay, SSH rules, subuid/subgid).
 - `hosts/<name>/Containerfile` and `hosts/<name>/files/`: one image per host. Today
   only `mephisto` (Oracle Cloud ARM VM, AlmaLinux 10 bootc).
+- mephisto has greenboot: a new image that fails `required.d` checks 3 boots in a row is
+  rolled back. Anything that could stop sshd or Tailscale at boot now triggers a rollback
+  instead of a lockout. See docs/mephisto.md, *Boot health*.
 - `tests/check-image.sh <host>`, plus `tests/<host>.sh`: run inside the built image,
   in CI.
 - `.github/workflows/build.yml`: gitleaks → build → checks → fingerprint → publish

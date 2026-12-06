@@ -18,6 +18,7 @@ RUN curl -fsSLo /etc/yum.repos.d/tailscale.repo \
       ripgrep \
       chezmoi \
       mise \
+      greenboot \
  && dnf clean all \
  && rm -rf /var/cache/* /var/lib/dnf /var/log/*
 
@@ -26,10 +27,14 @@ COPY hosts/mephisto/files/ /
 
 # Create the users in the image itself, so an install copies them into /etc
 # and the checks below and in CI can see them.
+# greenboot: after a bad update, boot_counter makes GRUB retry 3 times, then
+# roll back. greenboot-grub-sync puts GRUB's counting snippet in place (see it).
 # Masked: rpm-ostree-countme, a weekly anonymous install-count ping to Fedora's
 # mirrors. Not needed, and it fails here (EPEL's repo URL uses a variable it doesn't fill in).
 RUN systemd-sysusers \
  && systemctl enable tailscaled.service bootc-fetch-apply-updates.timer \
+      greenboot-healthcheck.service greenboot-set-rollback-trigger.service \
+      greenboot-grub-sync.service \
  && systemctl mask rpm-ostree-countme.timer
 
 RUN bootc container lint --fatal-warnings

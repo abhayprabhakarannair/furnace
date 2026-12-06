@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep GRUB's boot counting snippet in /boot (for greenboot)
+RequiresMountsFor=/boot
+# greenboot-healthcheck's drop-in checks for the snippet, so we must be done first.
+Before=greenboot-healthcheck.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# /boot is read-only; the script remounts it rw, only inside this service.
+PrivateMounts=yes
+ExecStart=/usr/libexec/furnace/greenboot-grub-sync
+
+[Install]
+WantedBy=multi-user.target

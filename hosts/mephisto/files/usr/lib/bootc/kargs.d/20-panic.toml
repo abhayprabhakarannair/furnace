@@ -1,0 +1,5 @@
+# Reboot 10 s after a kernel panic, so a hung boot counts as a failed attempt
+# for greenboot instead of waiting forever (no hardware watchdog here).
+# Kernel panics only: a hang without a panic (e.g. emergency mode) still needs
+# the Oracle console.
+kargs = ["panic=10"]
