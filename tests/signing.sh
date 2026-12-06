@@ -26,7 +26,8 @@ failed=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failed=1; }
 
-podman pull -q --retry 3 "$registry" >/dev/null   # Docker Hub rate limits
+# Retried: Docker Hub rate limits. (No `podman pull --retry` on the runner's older podman.)
+for i in 1 2 3; do podman pull -q "$registry" >/dev/null && break; [ "$i" -lt 3 ] && sleep 10; done
 podman run -d --name "$name" -p 127.0.0.1::5000 "$registry" >/dev/null
 port=$(podman port "$name" 5000/tcp | sed 's/.*://;q')
 repo=localhost:$port/furnace-test
