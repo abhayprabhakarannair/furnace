@@ -1,5 +1,5 @@
 # mephisto: Oracle Cloud ARM VM and remote dev box. AlmaLinux 10 bootc,
-# Tailscale, and a few everyday tools.
+# Tailscale, and a few everyday tools. Boot health (greenboot): docs/mephisto.md.
 # Build from the repo root: podman build -f hosts/mephisto/Containerfile .
 FROM quay.io/almalinuxorg/almalinux-bootc:10
 
