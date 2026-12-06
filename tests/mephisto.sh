@@ -50,3 +50,80 @@ check "policy is the distro's plus our entry" \
   bash -c "diff <(jq -S '$undo' /usr/share/containers/policy.json) <(jq -S --arg s $furnace 'del(.transports.docker[\$s]) | $undo' $policy)"
 check "registries.d reads sigstore attachments for $furnace" \
   grep -qx '  ghcr.io/abhayprabhakarannair/furnace:' /etc/containers/registries.d/furnace.yaml
+
+# greenboot: retry a bad update 3 times, then roll back. Needs GRUB to count boots
+# down, which greenboot-grub-sync arranges (the first checks below).
+check "greenboot installed" rpm -q greenboot
+check "greenboot-default-health-checks NOT installed (its checks don't fit here)" \
+  bash -c '! rpm -q greenboot-default-health-checks'
+for unit in greenboot-healthcheck.service greenboot-set-rollback-trigger.service greenboot-grub-sync.service; do
+  check "$unit enabled" bash -c "[ \"\$(systemctl is-enabled $unit)\" = enabled ]"
+done
+dropin=/usr/lib/systemd/system/greenboot-healthcheck.service.d/furnace.conf
+check "greenboot-healthcheck drop-in present" test -f "$dropin"
+snippet=/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg
+check "greenboot's GRUB snippet decrements boot_counter (the guard greps for it)" \
+  grep -q 'decrement boot_counter' "$snippet"
+check "kargs: panic=10" grep -q '"panic=10"' /usr/lib/bootc/kargs.d/20-panic.toml
+
+# The required check, against stub systemctl/tailscale.
+t=$(mktemp -d)
+mkdir "$t/bin"
+cat >"$t/bin/systemctl" <<'EOS'
+#!/bin/sh
+[ "$3" = "$DOWN" ] && exit 3; exit 0
+EOS
+cat >"$t/bin/tailscale" <<'EOS'
+#!/bin/sh
+echo "{\"BackendState\": \"$TS_STATE\"}"
+EOS
+chmod +x "$t/bin/"*
+gb=/usr/lib/greenboot/check/required.d/10-ssh-tailscale.sh
+gbrun() { env PATH="$t/bin:$PATH" TIMEOUT=1 INTERVAL=1 "$@" "$gb"; }
+check "check: passes when sshd and Tailscale are up" gbrun TS_STATE=Running DOWN=none
+gbfail() { ! gbrun "$@"; }
+check "check: fails when sshd is down" gbfail TS_STATE=Running DOWN=sshd.service
+check "check: fails when Tailscale is not Running" gbfail TS_STATE=NeedsLogin DOWN=none
+
+# The snippet sync, against fixture directories.
+sync=/usr/libexec/furnace/greenboot-grub-sync
+hdr='# Managed by furnace (greenboot-grub-sync): copy of 08_greenboot.cfg. Do not edit.'
+fx() { rm -rf "$t/g"; mkdir -p "$t/g"; echo "$1" >"$t/g/grub.cfg"; }
+runsync() { GRUB_DIR="$t/g" SNIPPET="$snippet" "$sync"; }
+want() { { echo "$hdr"; cat "$snippet"; } | cmp -s - "$t/g/custom.cfg"; }
+fx "# static"
+runsync
+check "sync: missing custom.cfg is created (header + snippet, mode 0600)" \
+  bash -c "[ \"\$(stat -c %a $t/g/custom.cfg)\" = 600 ]"
+check "sync: created content is header + snippet" want
+touch -d '2001-01-01' "$t/g/custom.cfg"
+runsync
+check "sync: identical custom.cfg is left untouched" \
+  bash -c "[ \"\$(stat -c %Y $t/g/custom.cfg)\" = 978307200 ]"
+echo stale | { echo "$hdr"; cat; } >"$t/g/custom.cfg"
+runsync
+check "sync: stale copy of ours is updated" want
+fx '### BEGIN 08_greenboot.cfg ###'
+{ echo "$hdr"; echo old; } >"$t/g/custom.cfg"
+runsync
+check "sync: grub.cfg already has the snippet, so our custom.cfg is removed" test ! -e "$t/g/custom.cfg"
+fx "# static"
+echo "someone else's" >"$t/g/custom.cfg"
+check "sync: foreign custom.cfg makes it fail" bash -c "! GRUB_DIR=$t/g SNIPPET=$snippet $sync 2>/dev/null"
+check "sync: foreign custom.cfg is left untouched" bash -c "[ \"\$(cat $t/g/custom.cfg)\" = \"someone else's\" ]"
+
+# The guard's own command, taken from the drop-in, run against fixture files.
+guard=$(sed -n 's/^ExecCondition=//p' "$dropin")
+g() { # g <grub.cfg content> <custom.cfg content>: run the guard on those files
+  printf '%s\n' "$1" >"$t/grub.cfg"; printf '%s\n' "$2" >"$t/custom.cfg"
+  bash -c "${guard//\/boot\/grub2\//$t/}"
+}
+check "guard: snippet in grub.cfg passes"   g "decrement boot_counter" "x"
+check "guard: snippet in custom.cfg passes" g "x" "decrement boot_counter"
+gno() { ! g "$@"; }
+check "guard: no snippet fails"             gno x x
+
+# greenboot itself finds our script. In a container it can't see systemd, so the
+# script fails (sshd "not active"); we only check that it was run.
+check "greenboot runs our required check" \
+  bash -c "TIMEOUT=1 INTERVAL=1 /usr/libexec/greenboot/greenboot health-check 2>&1 | grep -q 'running required check $gb'"

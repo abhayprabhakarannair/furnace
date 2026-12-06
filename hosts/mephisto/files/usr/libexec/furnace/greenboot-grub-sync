@@ -1,0 +1,66 @@
+#!/usr/bin/bash
+# Keep GRUB able to count boots down, so greenboot can roll back.
+#
+# greenboot's counting lives in a GRUB snippet (08_greenboot.cfg). bootupd writes
+# /boot/grub2/grub.cfg once, at install, and never again, so a machine installed
+# before greenboot has no snippet. Without it greenboot would reboot forever after
+# a bad update. GRUB sources /boot/grub2/custom.cfg if present, so we keep a copy
+# of the snippet there, refreshed on every boot.
+#
+# Paths can be overridden for tests (GRUB_DIR, SNIPPET); production uses the defaults.
+set -euo pipefail
+
+dir=${GRUB_DIR:-/boot/grub2}
+snippet=${SNIPPET:-/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg}
+header='# Managed by furnace (greenboot-grub-sync): copy of 08_greenboot.cfg. Do not edit.'
+custom=$dir/custom.cfg
+
+# A grub.cfg that already has the snippet (fresh install of this image) counts
+# on its own. Then our copy would only decrement the counter twice.
+if grep -qxF '### BEGIN 08_greenboot.cfg ###' "$dir/grub.cfg"; then
+  if [ -e "$custom" ]; then
+    if [ "$(head -n1 "$custom")" = "$header" ]; then
+      remove=1
+    else
+      echo "greenboot-grub-sync: $custom is not ours, leaving it" >&2
+      exit 1
+    fi
+  fi
+  [ -z "${remove:-}" ] && exit 0
+fi
+
+# Mount /boot read-write only when it is really read-only (bootc's default).
+# The unit has PrivateMounts=yes, so this stays inside the service.
+rw_boot() {
+  local opts
+  opts=$(findmnt -n -o OPTIONS -T "$dir") || return 0
+  case ",$opts," in
+    *,ro,*) mount -o remount,rw "$(findmnt -n -o TARGET -T "$dir")" ;;
+  esac
+}
+
+if [ -n "${remove:-}" ]; then
+  rw_boot
+  rm -f "$custom"
+  sync
+  exit 0
+fi
+
+if [ -e "$custom" ] && [ "$(head -n1 "$custom")" != "$header" ]; then
+  echo "greenboot-grub-sync: $custom is not ours, refusing to overwrite it" >&2
+  exit 1
+fi
+
+want=$(printf '%s\n' "$header"; cat "$snippet"; echo x)
+want=${want%x}
+if [ -f "$custom" ] && [ "$(cat "$custom"; echo x)" = "$want"x ]; then
+  exit 0
+fi
+rw_boot
+tmp=$(mktemp "$dir/.custom.cfg.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+chmod 0600 "$tmp"
+printf '%s' "$want" >"$tmp"
+sync
+mv "$tmp" "$custom"
+sync
