@@ -83,7 +83,12 @@ gbrun() { env PATH="$t/bin:$PATH" TIMEOUT=1 INTERVAL=1 "$@" "$gb"; }
 check "check: passes when sshd and Tailscale are up" gbrun TS_STATE=Running DOWN=none
 gbfail() { ! gbrun "$@"; }
 check "check: fails when sshd is down" gbfail TS_STATE=Running DOWN=sshd.service
-check "check: fails when Tailscale is not Running" gbfail TS_STATE=NeedsLogin DOWN=none
+check "check: fails when Tailscale needs machine auth" gbfail TS_STATE=NeedsMachineAuth DOWN=none
+check "check: fails when Tailscale is stopped" gbfail TS_STATE=Stopped DOWN=none
+# An expired Tailscale login isn't the image's fault; a rollback can't fix it.
+check "check: NeedsLogin passes" gbrun TS_STATE=NeedsLogin DOWN=none
+gbwarn() { gbrun TS_STATE=NeedsLogin DOWN=none 2>/dev/null | grep -q 'sudo tailscale up --operator=abhay'; }
+check "check: NeedsLogin warns on stdout to re-login" gbwarn
 
 # The snippet sync, against fixture directories.
 sync=/usr/libexec/furnace/greenboot-grub-sync
