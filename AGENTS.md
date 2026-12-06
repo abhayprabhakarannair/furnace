@@ -28,7 +28,14 @@ updates itself from there (mephisto: Sundays 03:00 IST, with a reboot). **A merg
 - **Public repo, public images.** Never commit secrets, tokens, private keys, IPs or
   passwords. Machine secrets live on the machine, in `/etc` or `/var`.
 - **Work through PRs only.** `main` is protected and wants signed commits. Branch,
-  push, open a PR, and wait for CI. Never merge your own PR: the owner merges.
+  push, open a PR, and wait for CI.
+- **Merging:** merge your own PR (squash) once CI is green, without waiting for the
+  owner. Big changes need the owner's OK first: say so in the PR and ping them
+  instead of merging. Big means any of: CI, publishing or signing
+  (`.github/`, keys, policy.json); rulesets, tokens or anyone's access; the dev
+  container's sandbox; boot, kargs, users, SSH or the network setup; anything that
+  changes how the owner works day to day; a redesign or a large rewrite. When unsure,
+  treat it as big.
 - On mephisto, commits are signed with its own `~/.ssh/github` key (GitHub signing
   key "mephisto").
 - **CI decides.** A change is done when CI is green. If you couldn't test something,
