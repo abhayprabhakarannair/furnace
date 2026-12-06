@@ -9,7 +9,8 @@
 # tested is the shipped policy, not a lookalike. Expected:
 #   - throwaway key as the trusted key: signed image accepted, unsigned rejected;
 #   - the shipped cosign.pub as the trusted key: the signed image is rejected
-#     (made by a key that isn't ours).
+#     (made by a key that isn't ours), and an unsigned image outside the furnace
+#     scope is still accepted (the policy only tightens our own images).
 set -euo pipefail
 
 image=${1:?usage: signing.sh <image>}
@@ -41,6 +42,9 @@ for n in signed unsigned; do
   podman build -q -t "localhost/furnace-test-$n" "$work/$n" >/dev/null
   podman push -q --tls-verify=false --digestfile "$work/$n.digest" "localhost/furnace-test-$n" "docker://$repo/$n:t" >/dev/null
 done
+# The unsigned image again, outside the furnace scope: everything else must still pull.
+podman push -q --tls-verify=false "localhost/furnace-test-unsigned" "docker://localhost:$port/other/unsigned:t" >/dev/null
+other=localhost:$port/other/unsigned:t
 signed=$repo/signed@$(cat "$work/signed.digest")
 unsigned=$repo/unsigned@$(cat "$work/unsigned.digest")
 
@@ -73,5 +77,6 @@ check_no()  { if copies "$2" "$3"; then fail "$1"; elif grep -q "Source image re
 check_ok "signed image accepted when its key is trusted"       policy-test-key.json    "$signed"
 check_no "unsigned image rejected"                             policy-test-key.json    "$unsigned"
 check_no "image signed by another key rejected (shipped key)"  policy-shipped-key.json "$signed"
+check_ok "unsigned image outside our scope accepted (shipped)" policy-shipped-key.json "$other"
 
 [ "$failed" -eq 0 ] && echo "Signing checks passed." || { echo "Signing checks FAILED."; exit 1; }

@@ -34,9 +34,19 @@ check "policy requires our signature on $furnace" \
   jq -e --arg s "$furnace" '.transports.docker[$s] == [{type: "sigstoreSigned", keyPath: "/usr/share/furnace/cosign.pub", signedIdentity: {type: "matchRepository"}}]' "$policy"
 check "the cosign public key is a valid key" \
   ssh-keygen -i -m PKCS8 -f /usr/share/furnace/cosign.pub
-# /etc/containers/policy.json replaces the distro's /usr/share one as a whole, so
-# it must stay the distro's policy plus our entry. If AlmaLinux changes theirs, this fails.
+# `bootc switch --enforce-container-sigpolicy` refuses a policy whose top-level
+# default is insecureAcceptAnything, even with our stricter entry. So the default is
+# reject, and each transport accepts anything on its own ("" scope): the same
+# behaviour for every other image.
+check "top-level default is reject (bootc refuses insecureAcceptAnything)" \
+  jq -e '.default == [{type: "reject"}]' "$policy"
+# /etc/containers/policy.json replaces the distro's /usr/share one as a whole, so it
+# must stay the distro's policy, rewritten as above, plus our entry. Undo the rewrite
+# on both and compare. If AlmaLinux changes theirs, this fails.
+check "every transport accepts anything by default (\"\" scope)" \
+  jq -e '[.transports[][""]] | all(. == [{type: "insecureAcceptAnything"}])' "$policy"
+undo='.default = [{type: "insecureAcceptAnything"}] | .transports |= (map_values(del(.[""])) | with_entries(select(.value != {})))'
 check "policy is the distro's plus our entry" \
-  bash -c "diff <(jq -S . /usr/share/containers/policy.json) <(jq -S --arg s $furnace 'del(.transports.docker[\$s])' $policy)"
+  bash -c "diff <(jq -S '$undo' /usr/share/containers/policy.json) <(jq -S --arg s $furnace 'del(.transports.docker[\$s]) | $undo' $policy)"
 check "registries.d reads sigstore attachments for $furnace" \
   grep -qx '  ghcr.io/abhayprabhakarannair/furnace:' /etc/containers/registries.d/furnace.yaml
