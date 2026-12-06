@@ -120,6 +120,10 @@ g() { # g <grub.cfg content> <custom.cfg content>: run the guard on those files
 }
 check "guard: snippet in grub.cfg passes"   g "decrement boot_counter" "x"
 check "guard: snippet in custom.cfg passes" g "x" "decrement boot_counter"
+# A fresh install: the snippet is in grub.cfg and there is no custom.cfg. grep -s
+# must stay quiet about the missing file and still return 0.
+check "guard: snippet in grub.cfg, custom.cfg absent, passes" \
+  bash -c "printf 'decrement boot_counter\n' >$t/grub.cfg; rm -f $t/custom.cfg; ${guard//\/boot\/grub2\//$t/}"
 gno() { ! g "$@"; }
 check "guard: no snippet fails"             gno x x
 

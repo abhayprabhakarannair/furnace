@@ -37,9 +37,41 @@ Images are signed in CI by a key only `main`'s publish job can use (details: pip
 - **Back out:** `sudo bootc switch ghcr.io/abhayprabhakarannair/furnace/mephisto:latest` (without the flag: unchecked again). If an update is refused and you need the machine now, `sudo bootc rollback` goes back to the previous image.
 - **Updates fail with a signature error:** the image on GHCR isn't signed with the key in the installed image. Look at the latest `publish` run. After a key rotation, see pipeline.md before dropping the old key.
 
+## Boot health (greenboot)
+
+After an update, mephisto must prove it works, or it goes back.
+
+- A boot passes if sshd is active and Tailscale is Running (waits up to 5 minutes; `10-ssh-tailscale.sh` in `/usr/lib/greenboot/check/required.d`).
+- A failed boot reboots. After 3 tries on the new image, mephisto boots the old one (`bootc rollback`).
+- GRUB does the counting, from a snippet in `/boot/grub2/custom.cfg`. bootupd never updates `grub.cfg`, so `greenboot-grub-sync.service` keeps that copy current on every boot (and removes it if `grub.cfg` has the snippet itself). If neither file has the snippet, the health check is skipped, so it can't reboot forever.
+- `panic=10`: a kernel panic reboots after 10 seconds, and counts as a failed try.
+- See the state: `journalctl -u greenboot-healthcheck -b`, `sudo grub2-editenv list` (`boot_counter` is set only while a new image is on trial), and the message of the day at login.
+
+### One-time failed-boot test
+
+Do this once, with the Oracle serial console open (see Rescue). It makes only the *new* image fail, so the old one stays healthy. It needs a published image that differs from the running one; if there is none, `sudo bootc switch` to another tag.
+
+1. Record the running image and make a check that fails on any other image. Do this **before** staging: the new image gets a copy of `/etc` when it is staged.
+   ```sh
+   good=$(sudo bootc status --json | jq -r .status.booted.image.imageDigest)
+   sudo tee /etc/greenboot/check/required.d/99-test-fail.sh <<EOF
+   #!/usr/bin/bash
+   [ "\$(bootc status --json | jq -r .status.booted.image.imageDigest)" = $good ]
+   EOF
+   sudo chmod +x /etc/greenboot/check/required.d/99-test-fail.sh
+   ```
+2. Stage the update and reboot: `sudo bootc upgrade && sudo reboot`.
+3. Watch the serial console. Expect 3 boots of the new image (each a few minutes: the Tailscale check waits), then a boot of the old one.
+4. Check and clean up:
+   - `sudo bootc status`: the booted image is the old one (`$good`).
+   - `sudo grub2-editenv list`: no `boot_counter`, `boot_success=1`.
+   - `sudo rm /etc/greenboot/check/required.d/99-test-fail.sh`.
+
+If it loops or hangs, pick the old entry in the serial console's boot menu.
+
 ## Rescue
 
-Oracle console → Instance → Console connection (serial console on `ttyAMA0`, log in as abhay). If an update broke the machine, pick the previous entry in the boot menu there, or run `sudo bootc rollback`.
+Oracle console → Instance → Console connection (serial console on `ttyAMA0`, log in as abhay). If an update broke the machine, pick the previous entry in the boot menu there, or run `sudo bootc rollback`. greenboot already rolls back an update that fails to boot (see Boot health).
 
 ## Reinstalling fresh (in place)
 
