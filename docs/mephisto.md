@@ -42,7 +42,7 @@ Images are signed in CI by a key only `main`'s publish job can use (details: pip
 After an update, mephisto must prove it works, or it goes back.
 
 - A boot passes if sshd is active and Tailscale is Running (waits up to 5 minutes; `10-ssh-tailscale.sh` in `/usr/lib/greenboot/check/required.d`).
-- A failed boot reboots. After 3 tries on the new image, mephisto boots the old one (`bootc rollback`).
+- A failed boot reboots. After 4 failed boots of the new image (the first try plus 3 retries: the first boot after an update doesn't count down, because the previous boot was good), mephisto boots the old one (`bootc rollback`).
 - GRUB does the counting, from a snippet in `/boot/grub2/custom.cfg`. bootupd never updates `grub.cfg`, so `greenboot-grub-sync.service` keeps that copy current on every boot (and removes it if `grub.cfg` has the snippet itself). If neither file has the snippet, the health check is skipped, so it can't reboot forever.
 - `panic=10`: a kernel panic reboots after 10 seconds, and counts as a failed try.
 - See the state: `journalctl -u greenboot-healthcheck -b`, `sudo grub2-editenv list` (`boot_counter` is set only while a new image is on trial), and the message of the day at login.
@@ -61,11 +61,12 @@ Do this once, with the Oracle serial console open (see Rescue). It makes only th
    sudo chmod +x /etc/greenboot/check/required.d/99-test-fail.sh
    ```
 2. Stage the update and reboot: `sudo bootc upgrade && sudo reboot`.
-3. Watch the serial console. Expect 3 boots of the new image (each a few minutes: the Tailscale check waits), then a boot of the old one.
+3. Watch the serial console. Expect 4 short boots of the new image, then a boot of the old one. On 2026-12-06 this took under 3 minutes in all.
 4. Check and clean up:
    - `sudo bootc status`: the booted image is the old one (`$good`).
    - `sudo grub2-editenv list`: no `boot_counter`, `boot_success=1`.
    - `sudo rm /etc/greenboot/check/required.d/99-test-fail.sh`.
+5. Stage the update again: `sudo bootc upgrade` (no reboot needed). Otherwise the failed image stays as the rollback entry, with the test check still in its own `/etc`.
 
 If it loops or hangs, pick the old entry in the serial console's boot menu.
 
