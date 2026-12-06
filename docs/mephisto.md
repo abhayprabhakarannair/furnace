@@ -11,6 +11,28 @@ mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads t
 - See what's running or staged: `sudo bootc status`
 - Undo the last update: `sudo bootc rollback`, then reboot
 
+## Signed updates
+
+Images are signed in CI by a key only `main`'s publish job can use (details: pipeline.md). mephisto checks the signature only after two manual steps, done once. bootc checks against the policy of the system that is *running*, so the policy has to be on the machine before you turn the check on.
+
+1. **Get the image that ships the policy** (the first signed image), unchecked as usual, and reboot into it:
+   ```sh
+   sudo bootc upgrade --apply
+   jq '.transports.docker["ghcr.io/abhayprabhakarannair/furnace"]' /etc/containers/policy.json   # must print a sigstoreSigned entry
+   ls /usr/share/furnace/cosign.pub /etc/containers/registries.d/furnace.yaml
+   sudo ostree admin config-diff | grep containers      # nothing about policy.json or registries.d: the machine has no copy of its own
+   ```
+   If `jq` prints `null`, don't go on: the machine kept its own policy file, which wins over the image's.
+2. **Turn the check on:**
+   ```sh
+   sudo bootc switch --enforce-container-sigpolicy ghcr.io/abhayprabhakarannair/furnace/mephisto:latest
+   ```
+   It downloads the image (if needed), checks it against `/etc/containers/policy.json` and stages it for the next boot. Reboot or wait for Sunday's update. Skipping step 1 would show `ostree-image-signed` in `bootc status` while checking against the distro's permissive policy.
+
+- **Check it's on:** `sudo bootc status`. The image should show a transport of `ostree-image-signed:docker://ghcr.io/...`; `ostree-unverified-registry` means unchecked.
+- **Back out:** `sudo bootc switch ghcr.io/abhayprabhakarannair/furnace/mephisto:latest` (without the flag: unchecked again). If an update is refused and you need the machine now, `sudo bootc rollback` goes back to the previous image.
+- **Updates fail with a signature error:** the image on GHCR isn't signed with the key in the installed image. Look at the latest `publish` run. After a key rotation, see pipeline.md before dropping the old key.
+
 ## Rescue
 
 Oracle console → Instance → Console connection (serial console on `ttyAMA0`, log in as abhay). If an update broke the machine, pick the previous entry in the boot menu there, or run `sudo bootc rollback`.

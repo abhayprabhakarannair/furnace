@@ -1,0 +1,4 @@
+# Read cosign signatures (the sha256-<digest>.sig tags) for our images.
+docker:
+  ghcr.io/abhayprabhakarannair/furnace:
+    use-sigstore-attachments: true
