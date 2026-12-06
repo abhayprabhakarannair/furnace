@@ -37,13 +37,16 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             -v "$PWD:/repo:ro,Z" "$GITLEAKS" git /repo --redact --no-banner --exit-code 1
 
-  # Build, check, and (only on main, only if checks passed and the OS changed) publish.
+  # Build and check the image; work out whether it differs from what is published.
+  # Read-only: this job runs on pull requests too and can't publish or sign anything.
   mephisto:
     needs: secrets  # a failed secret scan stops everything, publishing included
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-      packages: write
+    outputs:
+      fp: ${{ steps.fp.outputs.fp }}
+      changed: ${{ steps.fp.outputs.changed }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
     steps:
@@ -53,6 +56,12 @@ jobs:
         run: |
           command -v podman && command -v skopeo || \
             (sudo apt-get update && sudo apt-get install -y podman skopeo)
+
+      # cosign v2, not v3: containers/image (skopeo, bootc) reads only the old
+      # signature format (a sha256-<digest>.sig tag), which v3 stops writing by default.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: v2.6.6
 
       # The Containerfile ends with `bootc container lint --fatal-warnings`,
       # so a lint warning already fails here.
@@ -65,37 +74,116 @@ jobs:
       - name: Check image
         run: podman run --rm -v ./tests:/tests:ro,Z "$IMAGE:latest" /tests/check-image.sh mephisto
 
+      # Signs throwaway images in a local registry and tries to copy them with the
+      # image's own skopeo and policy. Runs on pull requests, where nothing is published.
+      - name: Check the signature policy
+        run: tests/signing.sh "$IMAGE:latest"
+
       # Fingerprint = every installed package (with version) + this host's files.
-      # Same fingerprint as an image already published means nothing changed.
+      # Unchanged only if fp-<fp> exists AND `latest` is that same image. After a
+      # revert the old fp- tag still exists, but `latest` points at the newer image.
       - name: Fingerprint
         id: fp
         run: |
           fp=$( { podman run --rm "$IMAGE:latest" rpm -qa | sort
                   git rev-parse HEAD:common HEAD:hosts/mephisto; } | sha256sum | cut -c1-16 )
           echo "fp=$fp" >> "$GITHUB_OUTPUT"
-          if skopeo inspect --no-creds "docker://$IMAGE:fp-$fp" >/dev/null 2>&1; then
+          digest() { skopeo inspect --no-creds --format '{{.Digest}}' "docker://$IMAGE:$1" 2>/dev/null || true; }
+          at_fp=$(digest "fp-$fp")
+          at_latest=$(digest latest)
+          if [ -n "$at_fp" ] && [ "$at_fp" = "$at_latest" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Unchanged since the published image (fp-$fp): nothing to publish." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish
+      # Hand the tested image to the publish job as is: a rebuild there would be a
+      # different image from the one just checked.
+      - name: Save the image for publishing
         if: github.ref == 'refs/heads/main' && steps.fp.outputs.changed == 'true'
-        env:
-          FP: ${{ steps.fp.outputs.fp }}
+        run: podman save --format oci-archive -o "$RUNNER_TEMP/mephisto.tar" "$IMAGE:latest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: github.ref == 'refs/heads/main' && steps.fp.outputs.changed == 'true'
+        with:
+          name: mephisto-image
+          path: ${{ runner.temp }}/mephisto.tar
+          retention-days: 1
+
+  # Push, sign, verify, then move the tags. Only on main, only if the image changed.
+  # The only job that can write packages or read the signing key: the `release`
+  # environment (secrets COSIGN_PRIVATE_KEY, COSIGN_PASSWORD) only deploys from main.
+  publish:
+    needs: mephisto
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.mephisto.outputs.changed == 'true'
+    runs-on: ubuntu-24.04-arm
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/furnace/mephisto
+      FP: ${{ needs.mephisto.outputs.fp }}
+    steps:
+      - name: Install podman and skopeo
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          podman tag "$IMAGE:latest" "$IMAGE:${{ github.sha }}" "$IMAGE:fp-$FP"
-          podman push "$IMAGE:${{ github.sha }}"
-          podman push "$IMAGE:fp-$FP"
-          podman push "$IMAGE:latest"   # last: machines only see it once the rest is up
+          command -v podman && command -v skopeo || \
+            (sudo apt-get update && sudo apt-get install -y podman skopeo)
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: v2.6.6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: mephisto-image
+          path: ${{ runner.temp }}
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker"
+          # One auth file for podman, skopeo and cosign.
+          echo "REGISTRY_AUTH_FILE=$RUNNER_TEMP/docker/config.json" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
+          echo "$TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin \
+            --authfile "$RUNNER_TEMP/docker/config.json"
+
+      # The SHA tag first: nothing installs from it, and it gives the image a digest to sign.
+      - name: Push the image by SHA
+        run: |
+          podman load -i "$RUNNER_TEMP/mephisto.tar"
+          podman push --digestfile "$RUNNER_TEMP/digest" "$IMAGE:latest" "docker://$IMAGE:${{ github.sha }}"
+          echo "Pushed $IMAGE@$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_STEP_SUMMARY"
+
+      # Sign the digest, not a tag: a tag can move. No transparency log: mephisto's
+      # policy checks the key only (see docs/pipeline.md).
+      - name: Sign
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false "$IMAGE@$(cat "$RUNNER_TEMP/digest")"
+
+      # What mephisto does: the image's own skopeo, policy and registries.d,
+      # pulling the digest from GHCR with no login. Fails before `latest` moves.
+      - name: Verify as mephisto would
+        run: |
+          podman run --rm "$IMAGE:latest" \
+            skopeo copy "docker://$IMAGE@$(cat "$RUNNER_TEMP/digest")" dir:/tmp/verify
+
+      # Server-side copies keep the digest; check they did.
+      - name: Move the tags
+        run: |
+          digest=$(cat "$RUNNER_TEMP/digest")
+          for tag in latest "fp-$FP"; do   # fp- last: it is the "done" marker
+            skopeo copy --preserve-digests "docker://$IMAGE@$digest" "docker://$IMAGE:$tag"
+            [ "$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$IMAGE:$tag")" = "$digest" ]
+          done
           echo "Published $IMAGE:latest (fp-$FP)." >> "$GITHUB_STEP_SUMMARY"
 
   # Keep the 10 newest image versions in GHCR; delete older ones.
   cleanup:
-    needs: mephisto
-    if: github.ref == 'refs/heads/main'
+    needs: [mephisto, publish]
+    if: always() && github.ref == 'refs/heads/main' && needs.mephisto.result == 'success' && needs.publish.result != 'failure'
     runs-on: ubuntu-24.04-arm
     permissions:
       packages: write

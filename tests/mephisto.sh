@@ -24,3 +24,19 @@ check "abhay's services keep running after logout (linger)" \
 
 check "no weekly install-count ping (rpm-ostree-countme masked)" \
   bash -c '[ "$(systemctl is-enabled rpm-ostree-countme.timer 2>/dev/null)" = masked ]'
+
+# Signature policy: mephisto may only install images that main's workflow signed.
+# tests/signing.sh proves the mechanism; these check what the image ships.
+policy=/etc/containers/policy.json
+furnace=ghcr.io/abhayprabhakarannair/furnace
+check "policy.json parses"                 jq -e . "$policy"
+check "policy requires our signature on $furnace" \
+  jq -e --arg s "$furnace" '.transports.docker[$s] == [{type: "sigstoreSigned", keyPath: "/usr/share/furnace/cosign.pub", signedIdentity: {type: "matchRepository"}}]' "$policy"
+check "the cosign public key is a valid key" \
+  ssh-keygen -i -m PKCS8 -f /usr/share/furnace/cosign.pub
+# /etc/containers/policy.json replaces the distro's /usr/share one as a whole, so
+# it must stay the distro's policy plus our entry. If AlmaLinux changes theirs, this fails.
+check "policy is the distro's plus our entry" \
+  bash -c "diff <(jq -S . /usr/share/containers/policy.json) <(jq -S --arg s $furnace 'del(.transports.docker[\$s])' $policy)"
+check "registries.d reads sigstore attachments for $furnace" \
+  grep -qx '  ghcr.io/abhayprabhakarannair/furnace:' /etc/containers/registries.d/furnace.yaml

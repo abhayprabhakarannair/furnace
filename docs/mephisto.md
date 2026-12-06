@@ -11,6 +11,20 @@ mephisto installs updates by itself every **Sunday at 3 AM IST**: it downloads t
 - See what's running or staged: `sudo bootc status`
 - Undo the last update: `sudo bootc rollback`, then reboot
 
+## Signed updates
+
+Images are signed in CI by a key only `main`'s publish job can use (details: pipeline.md). mephisto checks the signature only after one manual step, done once:
+
+```sh
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/abhayprabhakarannair/furnace/mephisto:latest
+```
+
+It downloads the image (if needed), checks it against `/etc/containers/policy.json` and stages it for the next boot. Reboot or wait for Sunday's update. Before running it, check that the machine didn't keep its own copy of the policy: `sudo ostree admin config-diff | grep containers` should list nothing about `policy.json` or `registries.d`.
+
+- **Check it's on:** `sudo bootc status`. The image should show a transport of `ostree-image-signed:docker://ghcr.io/...`; `ostree-unverified-registry` means unchecked.
+- **Back out:** `sudo bootc switch ghcr.io/abhayprabhakarannair/furnace/mephisto:latest` (without the flag: unchecked again). If an update is refused and you need the machine now, `sudo bootc rollback` goes back to the previous image.
+- **Updates fail with a signature error:** the image on GHCR isn't signed with the key in the installed image. Look at the latest `publish` run. After a key rotation, see pipeline.md before dropping the old key.
+
 ## Rescue
 
 Oracle console → Instance → Console connection (serial console on `ttyAMA0`, log in as abhay). If an update broke the machine, pick the previous entry in the boot menu there, or run `sudo bootc rollback`.

@@ -6,25 +6,18 @@ Security hardening is tracked separately, not in this public repo.
 
 ## 1. Fix the publish gate
 
-**Bugs** (`.github/workflows/build.yml`):
-- **A revert publishes nothing.** The gate only asks whether `fp-<fingerprint>`
-  exists, and GHCR keeps 10 of those. Publish A, then a broken B, then revert to A:
-  A's tag is found, nothing is published, and `latest` stays on B. Fix: treat a build
-  as unchanged only when `fp-<fp>` and `latest` have the same digest
-  (`skopeo inspect --no-creds --format '{{.Digest}}'`).
-- **Push order.** `fp-` is pushed before `latest`. If the `latest` push fails, every
-  later run skips. Push the SHA tag, then `latest`, then `fp-` last, as the "done"
-  marker.
-
 **Risks:**
 - The fingerprint (`rpm -qa` plus the trees of `common/` and `hosts/mephisto/`)
   misses a re-spun base image with the same packages. Add the base image digest.
 - `skopeo inspect ... 2>&1` treats any error as "not published", so a rate limit
   means a duplicate publish and a needless reboot. Match "manifest unknown" only.
 
+- The cleanup job keeps the 10 newest GHCR *versions*. Each signature (`sha256-<digest>.sig`)
+  is a version too, so about 5 images survive, not 10. Check what `delete-package-versions`
+  does with them, and that it never deletes the signature of the image `latest` points at.
+
 **Nits:**
 - `persist-credentials: false` on both checkouts.
-- Pass the token to `podman login` through `env:`.
 - Add your own `org.opencontainers.image.revision` and `version` labels (the base's
   `almalinux-bootc` labels show today).
 - Consider committing the Tailscale and mise `.repo` files instead of curling them,

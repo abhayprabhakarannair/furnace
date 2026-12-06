@@ -1,6 +1,6 @@
 # Pipeline: checks, publishing, housekeeping
 
-Workflow: `.github/workflows/build.yml`. Pull requests run the same build and checks, but never publish.
+Workflow: `.github/workflows/build.yml`. Pull requests run the same build and checks (including the signing test), but never publish or sign.
 
 ## Checks before publishing
 
@@ -9,13 +9,30 @@ Nothing reaches a machine unless it passes, in this order:
 1. **gitleaks** scans the repo's whole history for secrets (tokens, private keys, passwords). This repo is public: a leaked secret is readable by anyone.
 2. **`bootc container lint --fatal-warnings`** (last line of each Containerfile): bootc's own image checks; any warning fails the build.
 3. **`tests/check-image.sh <host>`**, run inside the built image: login rules (only abhay, key only, no root), services enabled on boot, valid unit files, tools. Then **`tests/<host>.sh`**: that machine's own checks. A host without one fails.
+4. **`tests/signing.sh`**: the signature policy accepts what we sign and rejects the rest.
 
-## Publishing
+## Publishing and signing
 
-- Each published image gets three tags: `latest`, the commit SHA, and `fp-<fingerprint>` (a hash of every installed package version plus `common/` and `hosts/<name>/`). A build whose fingerprint is already published is skipped, so machines don't download or reboot for nothing. Docs and READMEs are outside the fingerprint, so editing them publishes nothing.
-- The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
-- Known gap (see TODO.md): going back to an earlier state (a revert) publishes nothing, because that fingerprint's tag still exists, so `latest` stays on the newer image. Until it's fixed: roll back on the machine (`sudo bootc rollback`), or make the revert also change a file under `hosts/` or `common/` (a comment will do), which gives it a new fingerprint.
+Two jobs. `mephisto` builds, checks and fingerprints the image with read-only access, on pull requests too. `publish` runs only on `main` (push, schedule, dispatch), only when the fingerprint changed. It is the only job that can write packages or read the signing key.
+
+- **Hand-over:** `mephisto` saves the image it tested (`podman save`, uploaded as an artifact, kept one day) and `publish` loads and pushes that same image. A rebuild in `publish` would be a different image from the one that passed the checks. The pushed digest differs from the build's, because the registry copy is compressed; the layers are the same.
+- **Order:** push the commit-SHA tag, **sign the digest** with cosign, verify (below), then move `latest`, then `fp-<fingerprint>` last. `fp-` is the "done" marker: if any step fails, the next run sees no `fp-` tag and publishes again. Machines only ever see `latest`, and only after it is signed and verified.
+- **Tags:** `latest`, the commit SHA and `fp-<fingerprint>` (a hash of every installed package version plus `common/` and `hosts/<name>/`). Docs and READMEs are outside the fingerprint, so editing them publishes nothing. The image is rebuilt daily to pick up AlmaLinux updates; days with no package changes publish nothing.
+- **Unchanged means** `fp-<fingerprint>` exists *and* has the same digest as `latest`. So a revert (back to a state whose `fp-` tag still exists) publishes again: it pushes the new build, and `latest` and `fp-` move to it.
 - The GHCR package must stay public: machines pull without logging in.
+
+### Signing
+
+mephisto must only install images that `main` built. GitHub gives every branch's workflow `packages: write`, and bootc checks no signature by default, so the image is signed and mephisto is told to check.
+
+- **Keys:** cosign key pair. The private key and its password are secrets (`COSIGN_PRIVATE_KEY`, `COSIGN_PASSWORD`) of the GitHub environment `release`, which only deploys from `main` (deployment branch policy), and only the `publish` job uses that environment. The public key is `common/usr/share/furnace/cosign.pub`, in the image.
+- **Why a key, not keyless (Fulcio/OIDC):** containers/image (what skopeo and bootc use) can only match a Fulcio certificate by *email* (`subjectEmail`). A GitHub workflow's identity is a URI, so the policy can't pin it to `build.yml` on `main`.
+- **Why cosign v2:** containers/image reads only the old format (a `sha256-<digest>.sig` tag next to the image). cosign v3 writes a new bundle format by default. The workflow pins cosign v2.6.6 and the installer action by SHA. No transparency log (`--tlog-upload=false`): the key is the trust anchor.
+- **Policy on the machine:** `/etc/containers/policy.json` is the distro's `/usr/share/containers/policy.json` plus a `sigstoreSigned` entry for `ghcr.io/abhayprabhakarannair/furnace` that wants our key and the same repository name. `/etc/containers/registries.d/furnace.yaml` turns on reading cosign signatures. A check in `tests/mephisto.sh` fails if the distro's policy changes, so the copy gets updated. Both files are new in `/etc` (the base image has none there), so they reach the machine unless it made its own copy; check with `sudo ostree admin config-diff | grep containers`. Don't edit them on the machine.
+- **The policy only applies when asked:** a machine installed unsigned stays unverified until the one-time `bootc switch --enforce-container-sigpolicy` (see mephisto.md).
+- **Tests:** `tests/signing.sh` runs in every build, pull requests included. It starts a local registry (pinned by digest), pushes a signed and an unsigned image, and copies them with the image's own skopeo and shipped policy (furnace entry renamed to the local registry). It expects: signed image accepted with its key; unsigned rejected; the same signed image rejected under the shipped key. `publish` then pulls the real digest from GHCR with that skopeo, before `latest` moves.
+- **Rotating the key:** (1) make a new pair (`cosign generate-key-pair`), commit the new public key beside the old (`cosign-2.pub`), change the policy entry to `keyPaths` with both, update the policy check in `tests/mephisto.sh`; publish (still signed with the old key) and let mephisto update. (2) Replace both `release` secrets with the new pair (`gh secret set --env release`). (3) After mephisto has installed an image signed with the new key, drop the old key from the policy in a later image. Never drop the old key before every machine has the image with both: it couldn't verify its next update.
+- **Not covered:** someone who can push to `main` (or change the `release` environment or its secrets) can publish. That's why `main` is protected and the owner merges.
 
 ## Housekeeping
 
