@@ -77,5 +77,11 @@ Gives a clean `/etc` and an empty `/var` (homes, logs, Tailscale state), like a 
    sudo ostree admin undeploy 1              # repeat until only the new system is listed
    sudo unshare -m sh -c 'mount -o remount,rw /sysroot && rm -rf /sysroot/ostree/deploy/OLD_STATEROOT'
    ```
+8. **Turn the signature check back on.** A fresh install starts unchecked
+   (`bootc status` shows `ostree-unverified-registry`). The keys and the policy come
+   with the image, so this one command is all it takes:
+   ```sh
+   sudo bootc switch --enforce-container-sigpolicy ghcr.io/abhayprabhakarannair/furnace/mephisto:latest
+   ```
 
 If mephisto is unreachable or not on bootc anymore, the last resort is a new boot volume from Oracle's AlmaLinux 10 image (what mephisto was first created from), then `bootc install to-existing-root --acknowledge-destructive --cleanup` from it, and steps 3 onwards with the path from `ostree admin status`. Oracle may not offer *Replace boot volume* on this instance.
